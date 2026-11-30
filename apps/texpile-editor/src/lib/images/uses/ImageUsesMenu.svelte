@@ -5,12 +5,15 @@
 	import { AnchoredMenu } from '$lib/pdf-view/anchoredMenu.svelte';
 	import { requestShowLine } from '$lib/workspace/showLine';
 	import { m } from '$lib/paraglide/messages';
+	import type { PreviewToolbarPlace } from '$lib/preview/PreviewToolbar.svelte';
 	import { pathInFolder, type ImageUse } from './imageUses';
 
-	type Props = { uses: ImageUse[]; root: string };
+	/** `place`: on the bar, or as a row of the "..." menu, where it is named like every other row */
+	type Props = { uses: ImageUse[]; root: string; place?: PreviewToolbarPlace };
 	const props: Props = $props();
 
 	const menu = new AnchoredMenu('start');
+	const place = $derived(props.place ?? 'bar');
 
 	function pick(use: ImageUse): void {
 		menu.close();
@@ -21,6 +24,7 @@
 <button
 	bind:this={menu.button}
 	class="wide"
+	class:menu-item={place === 'menu'}
 	disabled={!props.uses.length}
 	onclick={menu.toggle}
 	aria-haspopup="menu"
@@ -29,7 +33,12 @@
 	use:tip={props.uses.length ? m.image_uses_tip() : m.image_uses_none()}
 >
 	<FileText size={16} />
-	<span class="cap-center tabular-nums">{props.uses.length}</span>
+	{#if place === 'menu'}
+		<span class="cap-center">{m.image_uses_tip()}</span>
+		<span class="cap-center ml-auto tabular-nums">{props.uses.length}</span>
+	{:else}
+		<span class="cap-center tabular-nums">{props.uses.length}</span>
+	{/if}
 </button>
 {#if menu.open}
 	<div

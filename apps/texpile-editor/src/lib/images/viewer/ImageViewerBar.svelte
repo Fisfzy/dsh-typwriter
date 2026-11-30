@@ -33,8 +33,8 @@
 	{/if}
 {/snippet}
 
-{#snippet usedIn()}
-	<ImageUsesMenu uses={props.uses} root={props.root} />
+{#snippet usedIn(place: PreviewToolbarPlace)}
+	<ImageUsesMenu uses={props.uses} root={props.root} {place} />
 {/snippet}
 
 {#snippet zoom()}
@@ -43,7 +43,7 @@
 	>
 	<ZoomMenu
 		scale={props.view.scale}
-		fits={[{ label: 'Fit', icon: Maximize, run: () => props.view.fit() }]}
+		fits={[{ label: m.image_fit_view(), icon: Maximize, run: () => props.view.fit() }]}
 		presets={[25, 50, 100, 200, 400]}
 		onscale={(scale) => props.view.zoomTo(scale)}
 	/>

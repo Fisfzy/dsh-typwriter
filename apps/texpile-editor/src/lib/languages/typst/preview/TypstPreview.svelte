@@ -12,6 +12,7 @@
 	import {
 		ZoomIn,
 		ZoomOut,
+		Check,
 		Crosshair,
 		FileOutput,
 		PictureInPicture2,
@@ -336,13 +337,13 @@
 
 	/** 两个源码端点夹出的源码片段：公式自动补 `$…$`，粘贴回可视编辑器就会变成公式节点 */
 	async function copySourceText(a: JumpCorner, b: JumpCorner): Promise<string> {
-		if (a.filepath !== b.filepath) throw new Error('选区跨越了文件');
+		if (a.filepath !== b.filepath) throw new Error(m.typst_copy_crosses_files());
 		const text = await fileService.readText(a.filepath);
 		const start = Math.min(copyOffset(text, a), copyOffset(text, b));
 		const end = Math.max(copyOffset(text, a), copyOffset(text, b));
 		let clip = text.slice(start, end);
 		if (!clip.trim() || clip.length > 2000) clip = copySelectionText.trim();
-		if (!clip) throw new Error('没有选中可复制的内容');
+		if (!clip) throw new Error(m.typst_copy_nothing());
 		if (insideMath(text, start) && !clip.trim().startsWith('$')) clip = `$${clip}$`;
 		return clip;
 	}
@@ -350,19 +351,22 @@
 	async function copySourceRange(a: JumpCorner, b: JumpCorner): Promise<void> {
 		try {
 			const clip = await copySourceText(a, b);
-			if (!(await writeClipboardText(clip))) throw new Error('剪贴板不可写');
+			if (!(await writeClipboardText(clip))) throw new Error(m.typst_copy_clipboard());
 			toaster.info({
-				title: '已复制源码，粘贴到正文会按 Typst 解析（公式保留上下标）',
+				title: m.typst_copy_done(),
 				description: clip.slice(0, 120),
 				duration: 7000
 			});
 		} catch (e) {
 			const fallback = copySelectionText.trim();
 			if (fallback && (await writeClipboardText(`$${fallback}$`))) {
-				toaster.warning({ title: '源码映射失败，已把选中文字按行内公式复制', duration: 7000 });
+				toaster.warning({ title: m.typst_copy_fallback(), duration: 7000 });
 				return;
 			}
-			toaster.error({ title: `复制为源码失败：${e instanceof Error ? e.message : String(e)}`, duration: 6000 });
+			toaster.error({
+				title: m.typst_copy_failed({ message: e instanceof Error ? e.message : String(e) }),
+				duration: 6000
+			});
 		}
 	}
 
@@ -371,7 +375,7 @@
 		copySelectionText = '';
 		startCopyCollection(
 			(a, b) => void copySourceRange(a, b),
-			() => toaster.warning({ title: '复制失败：没解析到选中内容的源码位置', duration: 6000 }),
+			() => toaster.warning({ title: m.typst_copy_no_position(), duration: 6000 }),
 			8000
 		);
 		frame.contentWindow?.postMessage({ channel: CHANNEL, type: 'copy-source' }, '*');
@@ -410,9 +414,11 @@
 			<ZoomIn size={16} />
 		</button>
 	{/snippet}
-	<!-- follow-always lives here; its one-shot sibling rides the pane splitter (PreviewPane) -->
-	{#snippet follow()}
+	<!-- follow-always lives here; its one-shot sibling rides the pane splitter (PreviewPane). In the "..." it is
+	     a row named as its aria-label, with a check while it is on -->
+	{#snippet follow(place: PreviewToolbarPlace)}
 		<button
+			class:menu-item={place === 'menu'}
 			aria-pressed={settings.current.typstPreviewFollow === true}
 			onclick={() => updateSettings({ typstPreviewFollow: settings.current.typstPreviewFollow !== true })}
 			disabled={!frameUrl}
@@ -420,6 +426,10 @@
 			aria-label={m.typst_preview_follow_aria()}
 		>
 			<Crosshair size={16} />
+			{#if place === 'menu'}{m.typst_preview_follow_aria()}{#if settings.current.typstPreviewFollow === true}<Check
+						size={14}
+						class="ml-auto"
+					/>{/if}{/if}
 		</button>
 	{/snippet}
 	<!-- the preview never writes a file: Export does, through the same server, so it waits for the preview to be live.
@@ -448,23 +458,25 @@
 		<button
 			class:menu-item={place === 'menu'}
 			onclick={() => window.dispatchEvent(new CustomEvent('typwriter:restart-preview'))}
-			use:tip={'刷新编译'}
-			aria-label="刷新编译"
+			use:tip={m.typst_preview_restart()}
+			aria-label={m.typst_preview_restart()}
 		>
 			<RefreshCw size={16} />
-			{#if place === 'menu'}刷新编译{/if}
+			{#if place === 'menu'}{m.typst_preview_restart()}{/if}
 		</button>
 	{/snippet}
 	<!-- 圈选让 AI 修改：画布覆盖层的主开关（AgentCanvas 详见 agentCanvas/） -->
-	{#snippet agentEditToggle()}
+	{#snippet agentEditToggle(place: PreviewToolbarPlace)}
 		<button
+			class:menu-item={place === 'menu'}
 			aria-pressed={agentCanvas.armed}
 			onclick={() => (agentCanvas.armed = !agentCanvas.armed)}
 			disabled={!frameUrl || !pageRendered}
-			use:tip={'圈选让 AI 修改'}
-			aria-label="圈选让 AI 修改"
+			use:tip={m.typst_preview_agent_edit()}
+			aria-label={m.typst_preview_agent_edit()}
 		>
 			<SquareDashedMousePointer size={16} />
+			{#if place === 'menu'}{m.typst_preview_agent_edit()}{#if agentCanvas.armed}<Check size={14} class="ml-auto" />{/if}{/if}
 		</button>
 	{/snippet}
 	{#snippet copySourceButton(place: PreviewToolbarPlace)}
@@ -472,16 +484,22 @@
 			class:menu-item={place === 'menu'}
 			onclick={() => copySource()}
 			disabled={!frameUrl || !pageRendered}
-			use:tip={'复制选中内容为源码（保留公式格式）'}
-			aria-label="复制选中内容为源码"
+			use:tip={m.typst_preview_copy_source_tip()}
+			aria-label={m.typst_preview_copy_source()}
 		>
 			<ClipboardCopy size={16} />
-			{#if place === 'menu'}复制为源码{/if}
+			{#if place === 'menu'}{m.typst_preview_copy_source()}{/if}
 		</button>
 	{/snippet}
-	{#snippet popout()}
-		<button onclick={() => onPopout?.()} use:tip={m.wsview_popout_preview()} aria-label={m.wsview_popout_preview()}>
+	{#snippet popout(place: PreviewToolbarPlace)}
+		<button
+			class:menu-item={place === 'menu'}
+			onclick={() => onPopout?.()}
+			use:tip={m.wsview_popout_preview()}
+			aria-label={m.wsview_popout_preview()}
+		>
 			<PictureInPicture2 size={16} />
+			{#if place === 'menu'}{m.wsview_popout_preview()}{/if}
 		</button>
 	{/snippet}
 	<PreviewToolbar

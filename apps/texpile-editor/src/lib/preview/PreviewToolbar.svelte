@@ -30,6 +30,7 @@
 	// measures against the opener's.
 	import { MoreHorizontal } from '@lucide/svelte';
 	import { tip } from '$lib/components/tooltip.svelte';
+	import { m } from '$lib/paraglide/messages';
 	import { floatingBarClass, hangFindBelow } from '$lib/editor/floatingBar';
 	import { menuPanelClass } from '$lib/menus/menuStyles';
 	import { CollapsingToolbar } from '$lib/pdf-view/collapsingToolbar.svelte';
@@ -87,15 +88,16 @@
 			<button
 				bind:this={bar.menu.button}
 				onclick={bar.menu.toggle}
-				aria-label="更多选项"
-				use:tip={'更多选项'}
+				aria-label={m.preview_more_options()}
+				use:tip={m.preview_more_options()}
 				aria-expanded={bar.menu.open}
 			>
 				<MoreHorizontal size={16} />
 			</button>
+			<!-- one group per row. A group of one button, parked here for good or folded in for want of width, draws
+				     itself as a named row (icon, name, a check while it is on): no button comes in here under its icon alone.
+				     A composite control (a page number, a zoom) keeps the bar shape it has -->
 			{#if bar.menu.open}
-				<!-- one group per row: a group parked here for good draws itself as a labeled item, a group
-				     folded for want of width keeps its bar shape -->
 				<div
 					bind:this={bar.menu.el}
 					class="{menuPanelClass} preview-overflow-menu"

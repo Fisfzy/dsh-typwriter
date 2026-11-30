@@ -19,7 +19,7 @@
 	// preview restarting, the relay dropping) is turned into a close at the shim, the viewer
 	// constructs a new "socket", and that reattach starts over with a whole-document frame.
 	import { tip } from '$lib/components/tooltip.svelte';
-	import { ZoomIn, ZoomOut, Crosshair, PictureInPicture2 } from '@lucide/svelte';
+	import { ZoomIn, ZoomOut, Check, Crosshair, PictureInPicture2 } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 	import PreviewToolbar, { type PreviewToolbarPlace } from '$lib/preview/PreviewToolbar.svelte';
 	import ColorVisionMenu from '$lib/preview/colorVision/ColorVisionMenu.svelte';
@@ -296,8 +296,9 @@
 	{/snippet}
 	<!-- follow works for guests too: the caret position travels to the host, tinymist resolves
 	     it, and the relay hands the resulting jump to only this viewer -->
-	{#snippet follow()}
+	{#snippet follow(place: PreviewToolbarPlace)}
 		<button
+			class:menu-item={place === 'menu'}
 			aria-pressed={settings.current.typstPreviewFollow === true}
 			onclick={() => updateSettings({ typstPreviewFollow: settings.current.typstPreviewFollow !== true })}
 			disabled={!frameUrl}
@@ -305,6 +306,10 @@
 			aria-label={m.typst_preview_follow_aria()}
 		>
 			<Crosshair size={16} />
+			{#if place === 'menu'}{m.typst_preview_follow_aria()}{#if settings.current.typstPreviewFollow === true}<Check
+						size={14}
+						class="ml-auto"
+					/>{/if}{/if}
 		</button>
 	{/snippet}
 	{#snippet invert(place: PreviewToolbarPlace)}

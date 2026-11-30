@@ -10,7 +10,7 @@
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { ZoomIn, ZoomOut, MoveHorizontal, ChevronUp, ChevronDown, Crosshair, Download, PictureInPicture2 } from '@lucide/svelte';
+	import { ZoomIn, ZoomOut, Check, MoveHorizontal, ChevronUp, ChevronDown, Crosshair, Download, PictureInPicture2 } from '@lucide/svelte';
 	import PreviewToolbar, { type PreviewToolbarPlace } from '$lib/preview/PreviewToolbar.svelte';
 	import PageField from '$lib/preview/zoom/PageField.svelte';
 	import ColorVisionMenu from '$lib/preview/colorVision/ColorVisionMenu.svelte';
@@ -193,8 +193,9 @@
 			<MoveHorizontal size={16} />
 		</button>
 	{/snippet}
-	{#snippet follow()}
+	{#snippet follow(place: PreviewToolbarPlace)}
 		<button
+			class:menu-item={place === 'menu'}
 			aria-pressed={vp.followEdits}
 			onclick={() => (vp.followEdits = !vp.followEdits)}
 			disabled={!ctrl.pages.length}
@@ -202,6 +203,7 @@
 			aria-label={m.draft_toolbar_follow_edits_aria()}
 		>
 			<Crosshair size={16} />
+			{#if place === 'menu'}{m.draft_toolbar_follow_edits_aria()}{#if vp.followEdits}<Check size={14} class="ml-auto" />{/if}{/if}
 		</button>
 	{/snippet}
 	{#snippet save(place: PreviewToolbarPlace)}
