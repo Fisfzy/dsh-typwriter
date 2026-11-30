@@ -33,9 +33,9 @@
 		"preflight": "pnpm run patch:check && pnpm run check:svelte"
 	},
 	"devDependencies": {
-		"@agentclientprotocol/claude-agent-acp": "^0.107.0",
-		"@agentclientprotocol/codex-acp": "^2.5.0",
-		"@agentclientprotocol/sdk": "^2.7.0",
+		"@agentclientprotocol/claude-agent-acp": "^0.109.1",
+		"@agentclientprotocol/codex-acp": "^2.9.0",
+		"@agentclientprotocol/sdk": "^2.9.1",
 		"@eslint/js": "^10.0.1",
 		"@modelcontextprotocol/sdk": "^1.32.2",
 		"@types/node": "^26.6.6",
@@ -50,7 +50,7 @@
 		"eslint-config-prettier": "^10.1.8",
 		"globals": "^17.14.0",
 		"prettier": "^3.10.1",
-		"prettier-plugin-svelte": "^4.1.1",
+		"prettier-plugin-svelte": "^4.2.0",
 		"prettier-plugin-tailwindcss": "^0.8.1",
 		"simple-git": "^3.36.0",
 		"typescript": "^6.0.3",
