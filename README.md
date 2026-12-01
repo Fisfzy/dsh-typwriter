@@ -14,6 +14,7 @@
 
 - **可视化编辑**：所写即所得的 Typst 正文，公式双击进入 MathLive 编辑，悬停查看公式标签
 - **实时预览**：tinymist 驱动的 PDF 预览，点击跳转、光标跟随
+- **Mermaid 画图**：文档里 `#import "@preview/pelermaid:0.2.0": mermaid` 即可用 Mermaid 语法画流程图、时序图、类图等；渲染器随插件内置，首次使用不用联网
 - **源码 / 可视化双模**，三栏布局，右缘活动栏一键切换 **PDF 审阅 / AGENT 对话 / 代码修改**
 
 ### 🤖 AGENT 对话（接 DSH 本体）
