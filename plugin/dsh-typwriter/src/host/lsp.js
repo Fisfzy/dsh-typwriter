@@ -28,11 +28,14 @@ export class LspHost {
    * @param binDir 自带 tinymist 的目录
    * @param emit   (channel, payload) => void  单向下发
    * @param logger 可选：{ write(line) } 宿主持久日志
+   * @param packageEnv 可选：随进程带走的环境变量（typstPackages.js 的结果）
    */
-  constructor(binDir, emit, logger, pidFile) {
+  constructor(binDir, emit, logger, pidFile, packageEnv = {}) {
     this.binDir = binDir;
     this.emit = emit;
     this.logger = logger;
+    /** 插件内置的 Typst 包目录等，带给 tinymist 进程（见 typstPackages.js） */
+    this.packageEnv = packageEnv;
     /** 孤儿清理账本：宿主代际更替（进程被杀/重启）后，旧 LSP 子进程会成为无主孤儿——
      *  编辑器重连只会开新进程，孤儿继续吃内存并让状态排查混乱。构造时按账本收割。 */
     this.pidFile = pidFile ?? null;
@@ -161,7 +164,7 @@ export class LspHost {
   }
 
   #env() {
-    const env = { ...process.env };
+    const env = { ...process.env, ...this.packageEnv };
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
     const parts = [
       ...(existsSync(this.binDir) ? [this.binDir] : []),

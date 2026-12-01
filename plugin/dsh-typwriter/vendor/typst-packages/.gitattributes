@@ -1,0 +1,3 @@
+# 二进制：Typst 的 wasm 插件与 QuickJS 字节码，禁止任何换行转换
+*.wasm binary
+*.kbc1 binary

@@ -27,10 +27,12 @@ function detailOf(output) {
 }
 
 export class TypstProjectCompiler {
-  constructor({ binDir, logger, store }) {
+  constructor({ binDir, logger, store, packageEnv = {} }) {
     this.binDir = binDir;
     this.logger = logger;
     this.store = store;
+    /** 插件内置的 Typst 包目录等，带给每次出片（见 typstPackages.js） */
+    this.packageEnv = packageEnv;
     /** root -> 最近一次出片的 promise（同一目录排队，各拿各的结果） */
     this.jobs = new Map();
   }
@@ -95,7 +97,7 @@ export class TypstProjectCompiler {
   #exec(root, main, out) {
     const exe = join(this.binDir, process.platform === 'win32' ? 'tinymist.exe' : 'tinymist');
     const command = existsSync(exe) ? exe : 'tinymist';
-    const env = { ...process.env };
+    const env = { ...process.env, ...this.packageEnv };
     // 与终端一致：bin/ 前置进 PATH，tinymist 内部再调 typst 时也能找到
     env.PATH = [this.binDir, env.PATH || env.Path || ''].filter(Boolean).join(delimiter);
     delete env.Path;

@@ -10,6 +10,7 @@ import { createDispatch, setOriginHint } from './rpc.js';
 import { preparedPreviewHtml } from './previewPage.js';
 import { Terminals } from './term.js';
 import { LspHost } from './lsp.js';
+import { typstPackageEnv } from './typstPackages.js';
 import { AcpHost } from './acp.js';
 import { appFilePath, injectIndex, readIndex, sendJson, serveFileBytes, serveStatic } from './static.js';
 import { PreviewPageServer } from './previewServer.js';
@@ -52,6 +53,8 @@ export default {
     const store = new Store();
     // 桌面端宿主的 stdout 看不见（GUI 启动）：关键事件落盘，出问题可直接查
     const logger = createLogger(join(dshHome(), 'typwriter'));
+    // 内置的 Typst 包目录：typst / tinymist 子进程都带着它（预览、出片、终端），见 typstPackages.js
+    const packageEnv = typstPackageEnv(PLUGIN_ROOT, logger);
 
     // ---- SSE：所有单向下发走一条流 ----
     const clients = new Set();
@@ -76,10 +79,10 @@ export default {
       }
     };
 
-    const terminals = new Terminals(emit, BIN_DIR);
+    const terminals = new Terminals(emit, BIN_DIR, packageEnv);
     // 外部改动（Agent / 其他编辑器写文件）→ 通知渲染端刷新树与缓冲区
     const watcher = new WorkspaceWatcher(emit, logger);
-    const lsp = new LspHost(BIN_DIR, emit, logger, join(dshHome(), 'typwriter', 'lsp-children.json'));
+    const lsp = new LspHost(BIN_DIR, emit, logger, join(dshHome(), 'typwriter', 'lsp-children.json'), packageEnv);
     // ACP：在 Texpile 面板里跑 DSH。工作区优先用设置里的 acpWorkspace，否则用当前论文目录
     const acpWorkspace = () => {
       const s = store.state?.settings || {};
@@ -139,6 +142,7 @@ export default {
       acp,
       appDir: APP_DIR,
       binDir: BIN_DIR,
+      packageEnv,
       clearPendingLsp,
       previewServer,
       pickDirectory,

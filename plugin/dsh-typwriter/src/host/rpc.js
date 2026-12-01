@@ -24,7 +24,7 @@ export function setOriginHint(h) {
 	originHint = String(h ?? '');
 }
 
-export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
+export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, packageEnv, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
   const agentHome = async () => {
     const s = await store.getSettings();
@@ -34,7 +34,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 
   // 保存 .typ 之后把磁盘上的 PDF 重新生成：只在显式保存（保存命令 / Ctrl+S）时由前端调用，
   // 自动保存只写源码。实时预览只在内存里，磁盘上的 PDF 不会自己更新。
-  const typstCompiler = new TypstProjectCompiler({ binDir, logger, store });
+  const typstCompiler = new TypstProjectCompiler({ binDir, logger, store, packageEnv });
 
   // 自带 tinymist 的安装器：插件包不再随附 bin/，所以「安装」必须真的能装（issue #22）
   const tinymist = new TinymistInstaller({

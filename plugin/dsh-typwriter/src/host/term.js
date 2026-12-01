@@ -39,16 +39,18 @@ export class Terminals {
   /**
    * @param emit (channel, payload) => void  单向下发（SSE）
    * @param binDir 我们自带的 typst/tinymist 目录，加到 PATH 前面
+   * @param packageEnv 可选：随进程带走的环境变量（typstPackages.js 的结果）
    */
-  constructor(emit, binDir) {
+  constructor(emit, binDir, packageEnv = {}) {
     this.emit = emit;
     this.binDir = binDir;
+    this.packageEnv = packageEnv;
     this.sessions = new Map();
     this.shell = resolveShell();
   }
 
   #env() {
-    const env = { ...process.env };
+    const env = { ...process.env, ...this.packageEnv };
     // 宿主自带的 PATH 可能极简（实测不含 System32），把系统目录补回去，
     // 否则 shell 内部的 cmd/powershell 内建之外的命令都找不到
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
