@@ -65,11 +65,13 @@ try {
   // 5. 完整的目录，路径含中文和空格
   const good = fakeRoot('good', [991_149, 1_222_034]);
   roots.push(good);
-  const env = typstPackageEnv(good);
+  const started = [];
+  const env = typstPackageEnv(good, { write: (l) => started.push(l) });
   const dir = env.TYPST_PACKAGE_PATH;
   check('目录完整：只返回 TYPST_PACKAGE_PATH 一个变量', Object.keys(env).join() === 'TYPST_PACKAGE_PATH', JSON.stringify(env));
   check('路径是绝对路径、指向 vendor/typst-packages、不含分号', !!dir && isAbsolute(dir) && dir === join(good, 'vendor', 'typst-packages') && !dir.includes(';'), String(dir));
   check('路径里确实带着中文和空格', !!dir && /内置 包/.test(dir), String(dir));
+  check('生效时日志留痕并带上目录（重启后验收看这一行）', started.length === 1 && /已启用/.test(started[0]) && started[0].includes(dir), started.join(' | '));
 } finally {
   if (saved === undefined) delete process.env.TYPST_PACKAGE_PATH;
   else process.env.TYPST_PACKAGE_PATH = saved;

@@ -45,5 +45,7 @@ export function typstPackageEnv(pluginRoot, logger) {
 			return {};
 		}
 	}
+	// 留一行痕迹：重启后确认「新宿主在跑、变量设上了」看这里
+	logger?.write?.(`[typst-packages] 内置包目录已启用：${dir}`);
 	return { TYPST_PACKAGE_PATH: dir };
 }
