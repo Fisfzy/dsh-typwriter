@@ -150,4 +150,34 @@ describe('TypstParser', () => {
 		const b = p.parse('#let f(x) = x\n#f(1)\n= Heading\n');
 		expect(idOf(b, 'Heading')).toBe(headingId);
 	});
+	it('gives an edited document the tree a fresh parse gives it', () => {
+		// the children an edit did not touch come from the previous parse, so every one of them
+		// has to sit where a parse from scratch would put it
+		const shape = (t: Tree) => {
+			const out: string[] = [];
+			t.cursor().iterate((n) => {
+				out.push(`${n.name}:${n.from}-${n.to}`);
+			});
+			return out;
+		};
+		const p = parser();
+		let doc = '= One 😀\n\nSome *strong* text.\n\n#let x = 1\n\n== Two\n\n$ a + b $ and _more_.\n';
+		p.parse(doc);
+		const edits: [number, number, string][] = [
+			[doc.length - 2, doc.length - 2, 'y'],
+			[0, 0, '😀 '],
+			[12, 14, ''],
+			[20, 20, '\n\n= New heading\n\n'],
+			[5, 30, 'x'],
+			[0, 3, '#'],
+			[2, 2, '\n'],
+			[0, 0, '']
+		];
+		for (const [from, to, insert] of edits) {
+			doc = doc.slice(0, from) + insert + doc.slice(to);
+			expect(shape(p.parse(doc))).toEqual(shape(parser().parse(doc)));
+		}
+		doc = '';
+		expect(shape(p.parse(doc))).toEqual(shape(parser().parse(doc)));
+	});
 });
