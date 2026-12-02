@@ -112,11 +112,45 @@ impl TypstSyntax {
     ///
     /// Offsets are UTF-16 code units, not bytes: CodeMirror positions are UTF-16, and converting
     /// here (where the text is at hand) is cheaper and less error-prone than doing it in JS.
+    pub fn buffer(&mut self) -> Vec<u32> {
+        self.refresh();
+        let mut out = Vec::with_capacity(self.flat.iter().map(|f| f.entries.len()).sum());
+        let mut at = 0;
+        for f in &self.flat {
+            place(f, at, &mut out);
+            at += f.len;
+        }
+        out
+    }
+
+    /// Bring the root's children up to date with the source, as `[head, tail, count]`: how many
+    /// at each end are the same as at the last `update` or `buffer`, and how many there are now.
+    pub fn update(&mut self) -> Vec<u32> {
+        let (head, tail) = self.refresh();
+        vec![head as u32, tail as u32, self.flat.len() as u32]
+    }
+
+    /// The root's children `from..to` as of the last `update`, in `buffer`'s format but with
+    /// offsets counted from the first one's start, followed by their total length.
+    pub fn span(&self, from: usize, to: usize) -> Vec<u32> {
+        let some = &self.flat[from..to];
+        let mut out = Vec::with_capacity(some.iter().map(|f| f.entries.len()).sum::<usize>() + 1);
+        let mut at = 0;
+        for f in some {
+            place(f, at, &mut out);
+            at += f.len;
+        }
+        out.push(at);
+        out
+    }
+
+    /// Bring the flattened root children up to date with the source, and say how many at each end
+    /// were kept as they were.
     ///
     /// The root's children that the last edit did not touch are taken from the previous call.
     /// Typst's reparser keeps them as the same shared nodes, so comparing them is cheap, and only
     /// the children in between are walked again.
-    pub fn buffer(&mut self) -> Vec<u32> {
+    fn refresh(&mut self) -> (usize, usize) {
         // The name table is NEVER cleared. Lezer trees reference node types by id into a NodeSet,
         // so an id has to mean the same thing for the life of the parser: clearing it would let a
         // kind that appeared in one parse be renumbered in the next, and any tree still held by an
@@ -147,22 +181,20 @@ impl TypstSyntax {
         }
         let skip = old.len() - tail;
         flat.extend(old.skip(skip));
-
-        let mut out = Vec::with_capacity(flat.iter().map(|f| f.entries.len()).sum());
-        let mut at = 0;
-        for f in &flat {
-            for node in f.entries.as_chunks::<4>().0 {
-                out.extend_from_slice(&[node[0], node[1] + at, node[2] + at, node[3]]);
-            }
-            at += f.len;
-        }
         self.flat = flat;
-        out
+        (head, tail)
     }
 
     /// The id `Tree.build` should use for the top node.
     pub fn top_name(&self) -> String {
         kind_name(self.source.root().kind()).to_string()
+    }
+}
+
+/// A child's entries, moved from its own start to `at`.
+fn place(f: &Flat, at: u32, out: &mut Vec<u32>) {
+    for node in f.entries.as_chunks::<4>().0 {
+        out.extend_from_slice(&[node[0], node[1] + at, node[2] + at, node[3]]);
     }
 }
 

@@ -21,10 +21,6 @@ export class TypstSyntax {
      *
      * Offsets are UTF-16 code units, not bytes: CodeMirror positions are UTF-16, and converting
      * here (where the text is at hand) is cheaper and less error-prone than doing it in JS.
-     *
-     * The root's children that the last edit did not touch are taken from the previous call.
-     * Typst's reparser keeps them as the same shared nodes, so comparing them is cheap, and only
-     * the children in between are walked again.
      * @returns {Uint32Array}
      */
     buffer() {
@@ -99,6 +95,26 @@ export class TypstSyntax {
         wasm.typstsyntax_set_text(this.__wbg_ptr, ptr0, len0);
     }
     /**
+     * The root's children `from..to` as of the last `update`, in `buffer`'s format but with
+     * offsets counted from the first one's start, followed by their total length.
+     * @param {number} from
+     * @param {number} to
+     * @returns {Uint32Array}
+     */
+    span(from, to) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.typstsyntax_span(retptr, this.__wbg_ptr, from, to);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @returns {number}
      */
     text_len() {
@@ -123,6 +139,24 @@ export class TypstSyntax {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Bring the root's children up to date with the source, as `[head, tail, count]`: how many
+     * at each end are the same as at the last `update` or `buffer`, and how many there are now.
+     * @returns {Uint32Array}
+     */
+    update() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.typstsyntax_update(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
 }

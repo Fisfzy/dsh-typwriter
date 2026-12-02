@@ -7,8 +7,10 @@ export const typstsyntax_edit: (a: number, b: number, c: number, d: number, e: n
 export const typstsyntax_new: (a: number, b: number) => number;
 export const typstsyntax_node_names: (a: number, b: number) => void;
 export const typstsyntax_set_text: (a: number, b: number, c: number) => void;
+export const typstsyntax_span: (a: number, b: number, c: number, d: number) => void;
 export const typstsyntax_text_len: (a: number) => number;
 export const typstsyntax_top_name: (a: number, b: number) => void;
+export const typstsyntax_update: (a: number, b: number) => void;
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_add_to_stack_pointer: (a: number) => number;
 export const __wbindgen_export: (a: number, b: number, c: number) => void;
