@@ -42,15 +42,24 @@ function typstTextLanguage(head: string): DeclaredLanguage | undefined {
 }
 
 let last: { preamble: string; language: DeclaredLanguage | undefined } | null = null;
+let lastHead: { head: string; language: DeclaredLanguage | undefined } | null = null;
 const BEGIN_DOCUMENT = /^\\begin\s*\{document\}/;
+const ANY_BEGIN_DOCUMENT = /\\begin\s*\{\s*document\s*\}/;
 
 /** undefined when the source names no language */
 export function declaredLanguage(source: string): DeclaredLanguage | undefined {
 	if (last && source.startsWith(last.preamble) && BEGIN_DOCUMENT.test(source.slice(last.preamble.length, last.preamble.length + 40)))
 		return last.language;
-	const begin = documentWrapperOf(source)?.begin.from;
-	const language = languageIn(source.slice(0, begin ?? HEAD));
-	last = begin === undefined ? null : { preamble: source.slice(0, begin), language };
+	// a Typst or Markdown file has no \begin{document}: skip the whole-file LaTeX parse, which ran on every keystroke
+	const begin = ANY_BEGIN_DOCUMENT.test(source) ? documentWrapperOf(source)?.begin.from : undefined;
+	if (begin === undefined) {
+		const head = source.slice(0, HEAD);
+		if (lastHead?.head !== head) lastHead = { head, language: languageIn(head) };
+		last = null;
+		return lastHead.language;
+	}
+	const language = languageIn(source.slice(0, begin));
+	last = { preamble: source.slice(0, begin), language };
 	return language;
 }
 

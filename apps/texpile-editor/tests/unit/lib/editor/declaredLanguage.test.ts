@@ -27,3 +27,18 @@ describe('declared language while typing', () => {
 		expect(reads.count).toBe(before + 1);
 	});
 });
+
+describe('declared language of a Typst file while typing', () => {
+	it('never parses the file as LaTeX', () => {
+		const before = reads.count;
+		const body = 'Hello world. '.repeat(5000);
+		expect(declaredLanguage(`#set text(lang: "zh")\n${body}`)).toBeUndefined();
+		expect(declaredLanguage(`#set text(lang: "zh")\n${body}more`)).toBeUndefined();
+		expect(reads.count).toBe(before);
+	});
+
+	it('reads the head again when it changes', () => {
+		expect(declaredLanguage('---\nlang: de\n---\nHallo')?.name).toBe('de');
+		expect(declaredLanguage('---\nlang: fr\n---\nHallo')?.name).toBe('fr');
+	});
+});
