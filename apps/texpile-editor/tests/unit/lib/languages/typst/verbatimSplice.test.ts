@@ -112,6 +112,22 @@ describe('typst: an edit keeps every byte but its own', () => {
 		expect(serializeTypstFile(parsed, bold(parsed.doc, [1], 'hand'))).toBe(MD.replace('by hand here', 'by *hand* here'));
 	});
 
+	it.each([
+		['*bold*', 'bold', 'xxxx', '#strong[bold]xxxx'],
+		['_emph_', 'emph', 'xxxx', '#emph[emph]xxxx'],
+		['*bold*', 'bold', '𝔄', '#strong[bold]𝔄'],
+		['_emph_', 'emph', '𝔄', '#emph[emph]𝔄'],
+		['*bold𝔄*', 'bold𝔄', 'xxxx', '#strong[bold𝔄]xxxx'],
+		['_emph𝔄_', 'emph𝔄', 'xxxx', '#emph[emph𝔄]xxxx']
+	])('keeps %s closed when unmarked text follows it (%s + %s)', (marked, word, typed, expected) => {
+		for (const tail of ['\n', ' tail.\n']) {
+			const parsed = parseTypstFile(marked + tail);
+			const at = posOf(parsed.doc, word) + word.length;
+			const edited = new Transform(parsed.doc).insert(at, parsed.doc.type.schema.text(typed)).doc;
+			expect(serializeTypstFile(parsed, edited)).toBe(expected + tail);
+		}
+	});
+
 	it('an item retyped leaves the other items, their wraps and the nested list as they were', () => {
 		expect(
 			serializeTypstFile(
