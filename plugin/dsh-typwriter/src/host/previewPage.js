@@ -529,6 +529,18 @@ function injection(opts) {
 `;
 }
 
+// tinymist 画布模式固定 3 px/pt：一页 A4 是 1788×2526 的位图，262 页的论文实测保留 129 张、
+// 预览一开 Chrome 多吃 3.5 GB。按屏幕像素比给 1.5 倍余量，DPR 1 时内存降到 1/4
+const CANVAS_DENSITY = [
+	'__publicField(this, "pixelPerPt", 3);',
+	'__publicField(this, "pixelPerPt", Math.min(3, 1.5 * Math.max(1, window.devicePixelRatio || 1)));'
+];
+
+function withCanvasDensity(html) {
+	const [from, to] = CANVAS_DENSITY;
+	return html.includes(from) ? html.split(from).join(to) : html;
+}
+
 /**
  * 改写页面让它能在我们的框架里跑。
  *
@@ -547,6 +559,7 @@ export function preparePreviewPage(html, opts) {
 		throw new Error('tinymist preview page has neither the derived nor the placeholder websocket address');
 	}
 	out = withPdfSpacing(out);
+	out = withCanvasDensity(out);
 	const inject = injection(opts);
 	const close = out.lastIndexOf('</body>');
 	return close >= 0 ? out.slice(0, close) + inject + out.slice(close) : out + inject;
