@@ -41,7 +41,8 @@ async function search(files, query, regex, caseSensitive) {
     for (let i = 0; i < lines.length; i++) {
       if (!test(lines[i])) continue;
       total++;
-      if (matches.length < 200) matches.push({ line: i + 1, text: lines[i].slice(0, MAX_LINE_CHARS) });
+      matches.push({ line: i + 1, text: lines[i].slice(0, MAX_LINE_CHARS) });
+      if (total >= MAX_MATCHES) break;
     }
     if (matches.length) results.push({ file: f.path, rel: f.relPath, matches });
     if (total >= MAX_MATCHES) break;

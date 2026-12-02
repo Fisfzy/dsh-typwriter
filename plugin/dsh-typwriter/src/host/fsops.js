@@ -2,6 +2,7 @@
 // 返回结构对齐 apps/texpile-editor/src/lib/workspace/fileSystem.ts：
 //   TexFile = {name, path, relPath}   TreeEntry = {name, path, type:'dir'|'file', children?}
 //   SourceRead = {text, encoding}
+import { isUtf8 } from 'node:buffer';
 import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import { dirname, join, relative, sep } from 'node:path';
@@ -101,10 +102,12 @@ function detectEncoding(buf) {
 export async function fsRead(path) {
   const buf = await readFile(path);
   const encoding = detectEncoding(buf);
-  if (encoding === 'utf16le') return { content: buf.toString('utf16le'), encoding };
-  if (encoding === 'utf8bom') return { content: buf.subarray(3).toString('utf8'), encoding };
+  if (encoding === 'utf16le' || encoding === 'utf16be') {
+    const decoder = new TextDecoder(encoding === 'utf16le' ? 'utf-16le' : 'utf-16be');
+    return { content: decoder.decode(buf), encoding };
+  }
   if (encoding === 'binary') return { content: '', encoding };
-  return { content: buf.toString('utf8'), encoding };
+  return { content: buf.toString('utf8'), encoding: isUtf8(buf) ? encoding : 'other' };
 }
 
 export async function fsWrite(path, content) {
