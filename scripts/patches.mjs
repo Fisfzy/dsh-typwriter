@@ -92,6 +92,29 @@ export const PATCHES = [
     replace: "export const LAYOUTS: EditorLayout[] = ['one', 'columns', 'columns3', 'rows', 'grid'];"
   },
 
+  // ---------- Typst：视觉编辑器序列化 ----------
+  {
+    id: "typst.emphasis-word-check",
+    why: "按完整 Unicode 字符判断强调标记两侧的字母或数字",
+    file: `${APP}/lib/languages/typst/visual/serialize/typstInline.ts`,
+    search: "function isAlnum(ch: string | undefined): boolean {\n\treturn ch != null && /[\\p{L}\\p{N}]/u.test(ch);\n}",
+    replace: "const STARTS_ALNUM = /^[\\p{L}\\p{N}]/u;\nconst ENDS_ALNUM = /[\\p{L}\\p{N}]$/u;"
+  },
+  {
+    id: "typst.emphasis-after-span",
+    why: "保留强调结束后文本的完整 Unicode 边界",
+    file: `${APP}/lib/languages/typst/visual/serialize/typstInline.ts`,
+    search: "/** the character emitted right after the mark at position `k` closes behind run `end`; '' when\n *  a delimiter comes first */\nfunction charAfterSpan(runs: InlineRun[], end: number, k: number): string {\n\tconst next = runs[end + 1];\n\tif (!next) return '';\n\tconst keep = commonPrefixLen(runs[end].marks, next.marks);\n\tif (k !== keep || next.marks.length > keep) return '';\n\treturn next.content[0] ?? '';\n}",
+    replace: "/** the text emitted right after the mark at position `k` closes behind run `end`; '' when\n *  a delimiter comes first */\nfunction textAfterSpan(runs: InlineRun[], end: number, k: number): string {\n\tconst next = runs[end + 1];\n\tif (!next) return '';\n\tconst keep = commonPrefixLen(runs[end].marks, next.marks);\n\tif (k !== keep || next.marks.length > keep) return '';\n\treturn next.content;\n}"
+  },
+  {
+    id: "typst.emphasis-in-word",
+    why: "强调标记紧贴字母或数字时使用已有的函数写法",
+    file: `${APP}/lib/languages/typst/visual/serialize/typstInline.ts`,
+    search: "(isAlnum(out[out.length - 1]) && isAlnum(content[0])) ||\n\t\t\t\t(isAlnum(runs[end].content[runs[end].content.length - 1]) && isAlnum(charAfterSpan(runs, end, k)));",
+    replace: "(ENDS_ALNUM.test(out.slice(-2)) && STARTS_ALNUM.test(content)) ||\n\t\t\t\t(ENDS_ALNUM.test(runs[end].content.slice(-2)) && STARTS_ALNUM.test(textAfterSpan(runs, end, k)));"
+  },
+
   // ---------- 本地化：Upstream 硬编码英文 ----------
   {
     id: "i18n.more-actions",

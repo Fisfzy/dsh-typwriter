@@ -99,9 +99,8 @@ function commonPrefixLen(a: readonly Mark[], b: readonly Mark[]): number {
 }
 
 /** typst's in_word test: `*` and `_` are literal between two alphanumerics */
-function isAlnum(ch: string | undefined): boolean {
-	return ch != null && /[\p{L}\p{N}]/u.test(ch);
-}
+const STARTS_ALNUM = /^[\p{L}\p{N}]/u;
+const ENDS_ALNUM = /[\p{L}\p{N}]$/u;
 
 /** the run index where the mark at position `k` of run `r` closes */
 function spanEnd(runs: InlineRun[], r: number, k: number): number {
@@ -110,14 +109,14 @@ function spanEnd(runs: InlineRun[], r: number, k: number): number {
 	return j;
 }
 
-/** the character emitted right after the mark at position `k` closes behind run `end`; '' when
+/** the text emitted right after the mark at position `k` closes behind run `end`; '' when
  *  a delimiter comes first */
-function charAfterSpan(runs: InlineRun[], end: number, k: number): string {
+function textAfterSpan(runs: InlineRun[], end: number, k: number): string {
 	const next = runs[end + 1];
 	if (!next) return '';
 	const keep = commonPrefixLen(runs[end].marks, next.marks);
 	if (k !== keep || next.marks.length > keep) return '';
-	return next.content[0] ?? '';
+	return next.content;
 }
 
 type ActiveMark = { mark: Mark; close: string; expel: boolean; call?: boolean };
@@ -272,8 +271,8 @@ function render(parent: Node, startOfLine: boolean, extra: string, singleLine: b
 			// `*` and `_` are literal between two alphanumerics, so an intraword boundary on
 			// either side takes the function form
 			const intraword =
-				(isAlnum(out[out.length - 1]) && isAlnum(content[0])) ||
-				(isAlnum(runs[end].content[runs[end].content.length - 1]) && isAlnum(charAfterSpan(runs, end, k)));
+				(ENDS_ALNUM.test(out.slice(-2)) && STARTS_ALNUM.test(content)) ||
+				(ENDS_ALNUM.test(runs[end].content.slice(-2)) && STARTS_ALNUM.test(textAfterSpan(runs, end, k)));
 			// so does a delimiter against a code expression it would go on with (`#sym.alpha_`): a
 			// reference or a url beside one takes its call form instead, a code chip has none
 			const againstCode = (solid?.end === out.length && codeReadsOn(solid.run, d.open)) || codeReadsOn(runs[end], d.close);
