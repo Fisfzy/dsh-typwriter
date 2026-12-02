@@ -105,7 +105,7 @@ export const PATCHES = [
     why: "同上，aria-label",
     file: `${APP}/lib/preview/PreviewToolbar.svelte`,
     search: 'aria-label="More actions"',
-    replace: "aria-label={'更多选项'}"
+    replace: 'aria-label="更多选项"'
   },
   {
     id: "i18n.invert-colors",
