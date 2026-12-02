@@ -541,6 +541,77 @@ function withCanvasDensity(html) {
 	return html.includes(from) ? html.split(from).join(to) : html;
 }
 
+// tinymist 给每页常驻一张 canvas，屏幕外的页也画、也不回收（262 页的论文开着预览多占 ~2.5 GB）。
+// 三处锚点缺一不可时才整组应用：updateCanvas 先登记页表；循环里跳过离视口较远的页并释放它的位图；
+// prepareCanvas 见到被释放（0×0）的画布就当作未缓存，重新定尺寸、整页重画。滚回来时由桥脚本补画。
+const OFFSCREEN_CANVAS = [
+	[
+		'    async updateCanvas(pages, opts) {\n',
+		'    async updateCanvas(pages, opts) {\n      if (window.__texpileCanvas) window.__texpileCanvas.track(this, pages);\n'
+	],
+	[
+		'      for (const pageInfo of pages) {\n        if (tok == null ? void 0 : tok.isCancelRequested()) {',
+		'      for (const pageInfo of pages) {\n        if (window.__texpileCanvas && window.__texpileCanvas.skip(pageInfo)) continue;\n        if (tok == null ? void 0 : tok.isCancelRequested()) {'
+	],
+	[
+		'    prepareCanvas(pageInfo, canvas) {\n',
+		'    prepareCanvas(pageInfo, canvas) {\n      if (canvas.width === 0 && canvas.height === 0) {\n        pageInfo.elem.removeAttribute("data-page-width");\n        pageInfo.elem.removeAttribute("data-page-height");\n      }\n'
+	]
+];
+
+// 离视口超过 1.5 屏的画布释放成 0×0；滚动时每 100 ms 至多补画一次回到附近的页
+const OFFSCREEN_CANVAS_SCRIPT = `
+<script id="texpile-offscreen-canvas">
+(function () {
+	var MARGIN = 1.5;
+	var doc = null, pages = [], ours = false, busy = false, timer = 0;
+	function canvasOf(pg) { return pg.elem && pg.elem.firstElementChild; }
+	function far(pg) {
+		if (!pg.elem || !pg.elem.isConnected) return false;
+		var r = pg.elem.getBoundingClientRect();
+		if (r.width === 0 && r.height === 0) return false;
+		var h = window.innerHeight || document.documentElement.clientHeight;
+		return r.bottom < -MARGIN * h || r.top > h + MARGIN * h;
+	}
+	function release(pg) {
+		var c = canvasOf(pg);
+		if (c && (c.width || c.height)) { c.width = 0; c.height = 0; }
+	}
+	function refresh() {
+		timer = 0;
+		if (!doc) return;
+		var missing = [];
+		for (var i = 0; i < pages.length; i++) {
+			var pg = pages[i], c = canvasOf(pg);
+			if (!c || !pg.elem.isConnected) continue;
+			if (far(pg)) release(pg);
+			else if (c.width === 0 && c.height === 0) missing.push(pg);
+		}
+		if (!missing.length) return;
+		if (busy || doc.canvasRenderCToken) { schedule(); return; }
+		busy = true;
+		ours = true;
+		var run;
+		try { run = doc.updateCanvas(missing); } finally { ours = false; }
+		Promise.resolve(run).catch(function () {}).then(function () { busy = false; schedule(); });
+	}
+	function schedule() { if (!timer) timer = setTimeout(refresh, 100); }
+	window.__texpileCanvas = {
+		track: function (d, p) { if (ours) return; doc = d; pages = p; },
+		skip: function (pg) { if (!far(pg)) return false; release(pg); return true; }
+	};
+	document.addEventListener('scroll', schedule, { capture: true, passive: true });
+	window.addEventListener('resize', schedule);
+})();
+</script>`;
+
+function withOffscreenCanvas(html) {
+	if (!OFFSCREEN_CANVAS.every(([from]) => html.includes(from))) return html;
+	let out = html;
+	for (const [from, to] of OFFSCREEN_CANVAS) out = out.split(from).join(to);
+	return out;
+}
+
 /**
  * 改写页面让它能在我们的框架里跑。
  *
@@ -560,7 +631,9 @@ export function preparePreviewPage(html, opts) {
 	}
 	out = withPdfSpacing(out);
 	out = withCanvasDensity(out);
-	const inject = injection(opts);
+	const offscreen = withOffscreenCanvas(out);
+	const inject = injection(opts) + (offscreen !== out ? OFFSCREEN_CANVAS_SCRIPT : '');
+	out = offscreen;
 	const close = out.lastIndexOf('</body>');
 	return close >= 0 ? out.slice(0, close) + inject + out.slice(close) : out + inject;
 }

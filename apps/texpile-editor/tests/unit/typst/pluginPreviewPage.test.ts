@@ -31,3 +31,24 @@ describe('canvas density of the preview page', () => {
 		expect(out).not.toContain('devicePixelRatio || 1');
 	});
 });
+
+describe('offscreen canvases of the preview page', () => {
+	const RENDERER = [
+		'    prepareCanvas(pageInfo, canvas) {\n      return true;\n    }',
+		'    async updateCanvas(pages, opts) {\n      const tok = void 0;',
+		'      for (const pageInfo of pages) {\n        if (tok == null ? void 0 : tok.isCancelRequested()) {\n        }\n      }\n    }'
+	].join('\n');
+
+	it('skips far pages, re-renders released ones and adds the script that releases them', () => {
+		const out = preparePreviewPage(page(`class C {\n${RENDERER}\n}`), OPTS);
+		expect(out).toContain('window.__texpileCanvas.track(this, pages)');
+		expect(out).toContain('window.__texpileCanvas.skip(pageInfo)) continue;');
+		expect(out).toContain('if (canvas.width === 0 && canvas.height === 0)');
+		expect(out).toContain('<script id="texpile-offscreen-canvas">');
+	});
+
+	it('changes nothing unless every anchor is there', () => {
+		const out = preparePreviewPage(page('class C {\n    async updateCanvas(pages, opts) {\n    }\n}'), OPTS);
+		expect(out).not.toContain('__texpileCanvas');
+	});
+});
