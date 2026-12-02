@@ -17,6 +17,8 @@
 //! typst-syntax to wasm is the right way to highlight Typst. The approach here differs: no fork of
 //! Typst, and immutable trees.
 
+use std::collections::HashMap;
+
 use typst_syntax::{Source, SyntaxKind, SyntaxNode};
 use wasm_bindgen::prelude::*;
 
@@ -41,6 +43,22 @@ pub struct TypstSyntax {
     source: Source,
     /// node type names in id order (id = index + 1); grows as kinds are first seen, never shrinks
     names: Vec<String>,
+    /// the same table the other way round
+    ids: HashMap<SyntaxKind, u32>,
+    /// the root's children as `buffer` last flattened them. An edit leaves most of them untouched,
+    /// and those are reused instead of walked again.
+    flat: Vec<Flat>,
+}
+
+/// One child of the root, flattened on its own: its offsets count from its own start.
+///
+/// That makes the entries a function of the node alone (a leaf carries its text), so a child
+/// equal to one flattened before has exactly the entries it had then, wherever it now sits.
+struct Flat {
+    node: SyntaxNode,
+    entries: Vec<u32>,
+    /// the UTF-16 length of the text the child covers
+    len: u32,
 }
 
 #[wasm_bindgen]
@@ -52,6 +70,8 @@ impl TypstSyntax {
             // compiler does that, and it is a separate process.
             source: Source::detached(text),
             names: Vec::new(),
+            ids: HashMap::new(),
+            flat: Vec::new(),
         }
     }
 
@@ -92,23 +112,51 @@ impl TypstSyntax {
     ///
     /// Offsets are UTF-16 code units, not bytes: CodeMirror positions are UTF-16, and converting
     /// here (where the text is at hand) is cheaper and less error-prone than doing it in JS.
+    ///
+    /// The root's children that the last edit did not touch are taken from the previous call.
+    /// Typst's reparser keeps them as the same shared nodes, so comparing them is cheap, and only
+    /// the children in between are walked again.
     pub fn buffer(&mut self) -> Vec<u32> {
         // The name table is NEVER cleared. Lezer trees reference node types by id into a NodeSet,
         // so an id has to mean the same thing for the life of the parser: clearing it would let a
         // kind that appeared in one parse be renumbered in the next, and any tree still held by an
         // older editor state would silently decode to the wrong node types. Growing only is safe -
         // a longer table is a superset, and old ids keep their meaning.
-        let mut out = Vec::new();
-        // rebuilt from `names` so ids stay exactly what they were assigned before
-        let mut ids: std::collections::HashMap<String, u32> =
-            self.names.iter().enumerate().map(|(i, n)| (n.clone(), i as u32 + 1)).collect();
         let text = self.source.text();
         let root = self.source.root();
         // the root itself is NOT emitted: Tree.build takes it as `topID` and wraps the buffer
-        let mut pos = Pos { byte: 0, utf16: 0 };
-        for child in root.children() {
-            emit(child, &mut pos, text, &mut out, &mut ids, &mut self.names);
+        let children = root.children().as_slice();
+        let old = std::mem::take(&mut self.flat);
+
+        let most = children.len().min(old.len());
+        let head = (0..most).take_while(|&i| old[i].node == children[i]).count();
+        let tail = (0..most - head)
+            .take_while(|&i| old[old.len() - 1 - i].node == children[children.len() - 1 - i])
+            .count();
+
+        let mut byte: usize = children[..head].iter().map(SyntaxNode::len).sum();
+        let mut flat = Vec::with_capacity(children.len());
+        let mut old = old.into_iter();
+        flat.extend(old.by_ref().take(head));
+        for child in &children[head..children.len() - tail] {
+            let mut pos = Pos { byte, utf16: 0 };
+            let mut entries = Vec::new();
+            emit(child, &mut pos, text, &mut entries, &mut self.ids, &mut self.names);
+            byte = pos.byte;
+            flat.push(Flat { node: child.clone(), entries, len: pos.utf16 });
         }
+        let skip = old.len() - tail;
+        flat.extend(old.skip(skip));
+
+        let mut out = Vec::with_capacity(flat.iter().map(|f| f.entries.len()).sum());
+        let mut at = 0;
+        for f in &flat {
+            for node in f.entries.as_chunks::<4>().0 {
+                out.extend_from_slice(&[node[0], node[1] + at, node[2] + at, node[3]]);
+            }
+            at += f.len;
+        }
+        self.flat = flat;
         out
     }
 
@@ -119,15 +167,11 @@ impl TypstSyntax {
 }
 
 /// Assign (or look up) the Lezer node id for a kind. Ids start at 1; 0 is `NodeType.none`.
-fn id_for(kind: SyntaxKind, ids: &mut std::collections::HashMap<String, u32>, names: &mut Vec<String>) -> u32 {
-    let name = kind_name(kind);
-    if let Some(id) = ids.get(&name) {
-        return *id;
-    }
-    names.push(name.clone());
-    let id = names.len() as u32; // 1-based
-    ids.insert(name, id);
-    id
+fn id_for(kind: SyntaxKind, ids: &mut HashMap<SyntaxKind, u32>, names: &mut Vec<String>) -> u32 {
+    *ids.entry(kind).or_insert_with(|| {
+        names.push(kind_name(kind));
+        names.len() as u32 // 1-based
+    })
 }
 
 /// A cursor over the source in both units at once.
@@ -147,7 +191,7 @@ fn emit(
     pos: &mut Pos,
     text: &str,
     out: &mut Vec<u32>,
-    ids: &mut std::collections::HashMap<String, u32>,
+    ids: &mut HashMap<SyntaxKind, u32>,
     names: &mut Vec<String>,
 ) {
     let from = pos.utf16;

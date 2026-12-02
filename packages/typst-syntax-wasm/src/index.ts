@@ -6,7 +6,7 @@
 // output object as a Tree and then mutates it in place — trees are shared between editor states,
 // and a mutated one describes a document its own state no longer contains.
 import { NodeSet, NodeType, Parser, Tree } from '@lezer/common';
-import type { Input, NodePropSource, PartialParse, TreeFragment } from '@lezer/common';
+import type { BufferCursor, Input, NodePropSource, PartialParse, TreeFragment } from '@lezer/common';
 import { TypstSyntax } from '../pkg/texpile_typst_syntax_wasm.js';
 
 export { typstHighlight } from './highlight.js';
@@ -90,13 +90,13 @@ export class TypstParser extends Parser {
 			// each time is what makes desync structurally impossible.
 			this.syntax.set_text(text);
 		}
-		const buffer = Array.from(this.syntax.buffer());
+		const buffer = this.syntax.buffer();
 		// each node is [type, from, to, size]: the prefix's bytes are not the document's
 		if (this.prefix)
 			for (let i = 0; i < buffer.length; i += 4) for (const at of [1, 2]) buffer[i + at] = Math.max(0, buffer[i + at] - this.prefix.length);
 		this.syncNodeSet(this.syntax);
 		return Tree.build({
-			buffer,
+			buffer: new WasmBufferCursor(buffer, buffer.length),
 			nodeSet: this.nodeSet,
 			topID: 0,
 			length: own.length
@@ -125,5 +125,35 @@ export class TypstParser extends Parser {
 				return self.parseText(text);
 			}
 		};
+	}
+}
+
+/**
+ * Lezer's own cursor over a flat buffer, for the wasm's Uint32Array as it comes. `Tree.build`
+ * takes only a plain array as a buffer, and copying the document's quarter million entries into
+ * one cost more than the parse.
+ */
+class WasmBufferCursor implements BufferCursor {
+	constructor(
+		private readonly buffer: Uint32Array,
+		public pos: number
+	) {}
+	get id(): number {
+		return this.buffer[this.pos - 4];
+	}
+	get start(): number {
+		return this.buffer[this.pos - 3];
+	}
+	get end(): number {
+		return this.buffer[this.pos - 2];
+	}
+	get size(): number {
+		return this.buffer[this.pos - 1];
+	}
+	next(): void {
+		this.pos -= 4;
+	}
+	fork(): BufferCursor {
+		return new WasmBufferCursor(this.buffer, this.pos);
 	}
 }
