@@ -642,8 +642,8 @@
       return invoke('fs:read', path);
     },
     // 保存命令 / Ctrl+S 之后出片：让宿主把磁盘上的 PDF 重新生成一次并返回结果（自动保存不经过这里）
-    compileProject: function () {
-      return invoke('typst:compile', {});
+    compileProject: function (path) {
+      return invoke('typst:compile', { path: path });
     },
     fsWrite: function (path, content) {
       return invoke('fs:write', path, content);

@@ -13,10 +13,10 @@ type TypstCompileResult =
 	| { ok: false; error: 'no-main' | 'no-workspace' | 'unsupported' | 'compile-failed' | string; detail?: string; ms?: number };
 
 /** the one bridge member Typwriter's host adds for this; TexpileNative is upstream's and stays as it is */
-type CompileBridge = { compileProject?: () => Promise<TypstCompileResult> };
+type CompileBridge = { compileProject?: (path: string) => Promise<TypstCompileResult> };
 
-async function compileProject(): Promise<TypstCompileResult | undefined> {
-	return (nativeBridge() as CompileBridge | undefined)?.compileProject?.();
+async function compileProject(path: string): Promise<TypstCompileResult | undefined> {
+	return (nativeBridge() as CompileBridge | undefined)?.compileProject?.(path);
 }
 
 // 写作台 iframe 常驻后，面板被切走时页面不卸载、只是被隐藏；隐藏的页面里定时器会被浏览器
@@ -34,7 +34,7 @@ const DEBOUNCE_MS = 150;
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let running = false;
-let again = false;
+let queuedPath: string | null = null;
 
 /** 写盘钩子：用户手动保存了一个文件（自动保存不经过这里） */
 export function noteExplicitSave(path: string): void {
@@ -42,31 +42,30 @@ export function noteExplicitSave(path: string): void {
 	if (timer) clearTimeout(timer);
 	timer = setTimeout(() => {
 		timer = null;
-		void compileNow();
+		void compileNow(path);
 	}, DEBOUNCE_MS);
 }
 
 /** 出片并把结果告诉用户。出片进行中又来了保存，等这一趟跑完再出一趟。 */
-export async function compileNow(): Promise<void> {
-	if (running) {
-		again = true;
-		return;
-	}
+async function compileNow(path: string): Promise<void> {
+	queuedPath = path;
+	if (running) return;
 	running = true;
 	try {
-		do {
-			again = false;
-			await runOnce();
-		} while (again);
+		while (queuedPath !== null) {
+			const saved = queuedPath;
+			queuedPath = null;
+			await runOnce(saved);
+		}
 	} finally {
 		running = false;
 	}
 }
 
-async function runOnce(): Promise<void> {
+async function runOnce(path: string): Promise<void> {
 	let result: TypstCompileResult | undefined;
 	try {
-		result = await compileProject();
+		result = await compileProject(path);
 	} catch (e) {
 		const message = e instanceof Error ? e.message : String(e);
 		// a host from before this channel: it rebuilds the PDF by itself after every write, and the
