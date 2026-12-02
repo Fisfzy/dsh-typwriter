@@ -171,7 +171,9 @@ describe('TypstParser', () => {
 			[5, 30, 'x'],
 			[0, 3, '#'],
 			[2, 2, '\n'],
-			[0, 0, '']
+			[0, 0, ''],
+			[10, 10, ' `raw` <lab> @lab '],
+			[doc.length, doc.length, '\n\n- item\n+ num\n']
 		];
 		for (const [from, to, insert] of edits) {
 			doc = doc.slice(0, from) + insert + doc.slice(to);
@@ -179,5 +181,34 @@ describe('TypstParser', () => {
 		}
 		doc = '';
 		expect(shape(p.parse(doc))).toEqual(shape(parser().parse(doc)));
+	});
+	it('keeps a long document right across edits that span many root children', () => {
+		// top-level nodes are built in runs of root children: edits have to land in, across and
+		// between runs, and trees handed out earlier must not change
+		const shape = (t: Tree) => {
+			const out: string[] = [];
+			t.cursor().iterate((n) => {
+				out.push(`${n.name}:${n.from}-${n.to}`);
+			});
+			return out;
+		};
+		const p = parser();
+		let doc = Array.from({ length: 150 }, (_, i) => `== Part ${i}\n\nText *${i}* and $x^${i}$ 😀.\n`).join('\n');
+		const first = p.parse(doc);
+		const kept = shape(first);
+		const at = (n: number) => doc.indexOf(`Part ${n}\n`);
+		const edits: [number, number, string][] = [
+			[at(70), at(70), 'y'],
+			[at(10), at(130), ''],
+			[at(5), at(5), '#let a = (\n'],
+			[doc.length, doc.length, ')\n'],
+			[0, doc.length - 20, 'short'],
+			[0, 0, Array.from({ length: 200 }, (_, i) => `- item ${i}\n`).join('')]
+		];
+		for (const [from, to, insert] of edits) {
+			doc = doc.slice(0, from) + insert + doc.slice(to);
+			expect(shape(p.parse(doc))).toEqual(shape(parser().parse(doc)));
+		}
+		expect(shape(first)).toEqual(kept);
 	});
 });

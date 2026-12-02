@@ -16,10 +16,6 @@ export class TypstSyntax {
      *
      * Offsets are UTF-16 code units, not bytes: CodeMirror positions are UTF-16, and converting
      * here (where the text is at hand) is cheaper and less error-prone than doing it in JS.
-     *
-     * The root's children that the last edit did not touch are taken from the previous call.
-     * Typst's reparser keeps them as the same shared nodes, so comparing them is cheap, and only
-     * the children in between are walked again.
      */
     buffer(): Uint32Array;
     /**
@@ -40,9 +36,19 @@ export class TypstSyntax {
      * still cheaper than constructing a new parser.
      */
     set_text(text: string): void;
+    /**
+     * The root's children `from..to` as of the last `update`, in `buffer`'s format but with
+     * offsets counted from the first one's start, followed by their total length.
+     */
+    span(from: number, to: number): Uint32Array;
     text_len(): number;
     /**
      * The id `Tree.build` should use for the top node.
      */
     top_name(): string;
+    /**
+     * Bring the root's children up to date with the source, as `[head, tail, count]`: how many
+     * at each end are the same as at the last `update` or `buffer`, and how many there are now.
+     */
+    update(): Uint32Array;
 }

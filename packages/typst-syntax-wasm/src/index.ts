@@ -5,7 +5,7 @@
 // is the whole reason this exists rather than codemirror-lang-typst, which reinterprets the wasm's
 // output object as a Tree and then mutates it in place — trees are shared between editor states,
 // and a mutated one describes a document its own state no longer contains.
-import { NodeSet, NodeType, Parser, Tree } from '@lezer/common';
+import { NodeSet, NodeType, Parser, Tree, TreeBuffer } from '@lezer/common';
 import type { BufferCursor, Input, NodePropSource, PartialParse, TreeFragment } from '@lezer/common';
 import { TypstSyntax } from '../pkg/texpile_typst_syntax_wasm.js';
 
@@ -23,6 +23,8 @@ export class TypstParser extends Parser {
 	private readonly props: readonly NodePropSource[];
 	/** the text parsed before the document's own, left out of the tree */
 	private prefix = '';
+	/** the last tree's top-level nodes, built in runs of the wasm tree's root children */
+	private chunks: Chunk[] | null = null;
 
 	/**
 	 * `props` are the NodeProp sources to hang on every node type — a styleTags map for
@@ -44,10 +46,10 @@ export class TypstParser extends Parser {
 	 * Ids are stable for the parser's lifetime (the Rust side never renumbers), so extending is
 	 * always additive and trees built against an earlier, shorter set stay valid.
 	 */
-	private syncNodeSet(syntax: TypstSyntax): void {
+	private syncNodeSet(syntax: TypstSyntax): boolean {
 		const names = syntax.node_names();
 		const list = names ? names.split('\n') : [];
-		if (list.length === this.known && this.topType !== NodeType.none) return;
+		if (list.length === this.known && this.topType !== NodeType.none) return false;
 		// Slot 0 is the TOP type, not NodeType.none: Tree.build resolves topID 0 through this
 		// array, and a `none` top gives every tree a typeless root — which silently breaks
 		// anything keyed on the top node's props, most visibly languageDataAt (commentTokens,
@@ -61,6 +63,7 @@ export class TypstParser extends Parser {
 		});
 		this.nodeSet = new NodeSet(types).extend(...this.props);
 		this.known = list.length;
+		return true;
 	}
 
 	/**
@@ -76,6 +79,7 @@ export class TypstParser extends Parser {
 	reset(): void {
 		this.syntax?.free();
 		this.syntax = null;
+		this.chunks = null;
 		this.known = 0;
 		this.nodeSet = new NodeSet([NodeType.none]);
 	}
@@ -90,17 +94,76 @@ export class TypstParser extends Parser {
 			// each time is what makes desync structurally impossible.
 			this.syntax.set_text(text);
 		}
-		const buffer = this.syntax.buffer();
+		return this.prefix ? this.build(this.syntax, own.length) : this.reuse(this.syntax, own.length);
+	}
+
+	private build(syntax: TypstSyntax, length: number): Tree {
+		const buffer = syntax.buffer();
 		// each node is [type, from, to, size]: the prefix's bytes are not the document's
 		if (this.prefix)
 			for (let i = 0; i < buffer.length; i += 4) for (const at of [1, 2]) buffer[i + at] = Math.max(0, buffer[i + at] - this.prefix.length);
-		this.syncNodeSet(this.syntax);
+		this.syncNodeSet(syntax);
 		return Tree.build({
 			buffer: new WasmBufferCursor(buffer, buffer.length),
 			nodeSet: this.nodeSet,
 			topID: 0,
-			length: own.length
+			length
 		});
+	}
+
+	/**
+	 * The new tree from the old one: only the runs of root children holding one the wasm walked
+	 * again are built, and the others keep the old tree's nodes, which hold their offsets relative
+	 * to themselves. Runs are built apart so that no node `Tree.build` makes straddles two of
+	 * them. When node types are added, everything is built again: kept nodes belong to the
+	 * older set.
+	 */
+	private reuse(syntax: TypstSyntax, length: number): Tree {
+		const [head, tail, count] = syntax.update();
+		const old = this.syncNodeSet(syntax) ? null : this.chunks;
+		let chunks: Chunk[];
+		if (!old?.length) chunks = this.chunk(syntax, 0, count);
+		else {
+			const total = old.reduce((n, c) => n + c.count, 0);
+			const last = Math.min(Math.max(head + 1, total - tail), total);
+			let first = 0;
+			let from = 0;
+			while (from + old[first].count <= Math.min(head, total - 1)) from += old[first++].count;
+			let end = first;
+			let to = from;
+			while (to < last) to += old[end++].count;
+			chunks = [...old.slice(0, first), ...this.chunk(syntax, from, to + count - total), ...old.slice(end)];
+		}
+		this.chunks = chunks;
+		const nodes: (Tree | TreeBuffer)[] = [];
+		const positions: number[] = [];
+		let at = 0;
+		for (const c of chunks) {
+			for (let i = 0; i < c.nodes.length; i++) {
+				nodes.push(c.nodes[i]);
+				positions.push(at + c.positions[i]);
+			}
+			at += c.length;
+		}
+		return new Tree(this.nodeSet.types[0], nodes, positions, length);
+	}
+
+	/** root children `from..to`, built in runs of `CHUNK` */
+	private chunk(syntax: TypstSyntax, from: number, to: number): Chunk[] {
+		const out: Chunk[] = [];
+		for (let at = from; at < to; at += CHUNK) {
+			const count = Math.min(CHUNK, to - at);
+			const span = syntax.span(at, at + count);
+			const n = span.length - 1;
+			const { children, positions, length } = Tree.build({
+				buffer: new WasmBufferCursor(span, n),
+				nodeSet: this.nodeSet,
+				topID: 0,
+				length: span[n]
+			});
+			out.push({ count, nodes: children as (Tree | TreeBuffer)[], positions: positions as number[], length });
+		}
+		return out;
 	}
 
 	createParse(input: Input, _fragments: readonly TreeFragment[], ranges: readonly { from: number; to: number }[]): PartialParse {
@@ -126,6 +189,17 @@ export class TypstParser extends Parser {
 			}
 		};
 	}
+}
+
+/** how many root children are built together: few enough that rebuilding one run is cheap */
+const CHUNK = 64;
+
+interface Chunk {
+	/** root children it covers */
+	count: number;
+	nodes: (Tree | TreeBuffer)[];
+	positions: number[];
+	length: number;
 }
 
 /**
