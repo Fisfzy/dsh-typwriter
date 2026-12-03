@@ -32,7 +32,7 @@
 	>
 		<option value="" disabled>{m.typ_toolbar_font()}</option>
 		{#if font && !fonts.includes(font)}<option value={font}>{font}</option>{/if}
-		{#each fonts as name}<option value={name}>{fontLabels[name] ?? name}</option>{/each}
+		{#each fonts as name (name)}<option value={name}>{fontLabels[name] ?? name}</option>{/each}
 	</select>
 	<input
 		type="number"

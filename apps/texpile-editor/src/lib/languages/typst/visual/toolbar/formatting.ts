@@ -78,7 +78,7 @@ function changeMarks(change: (marks: readonly Mark[], state: EditorState) => rea
 export function setTextSetting(setting: TextSetting, value: string): Command {
 	// The UI offers points, never unvalidated source code. Font names are quoted as Typst strings.
 	if (setting === 'size' && (!/^\d+(\.\d+)?$/.test(value) || +value < 1 || +value > 200)) return () => false;
-	if (setting === 'font' && (!value.trim() || value.length > 100 || /[\x00-\x1f]/.test(value))) return () => false;
+	if (setting === 'font' && (!value.trim() || value.length > 100 || [...value].some((char) => char.charCodeAt(0) < 32))) return () => false;
 	const source = setting === 'font' ? JSON.stringify(value) : `${value}pt`;
 	return changeMarks((marks, state) => {
 		let found = false;
@@ -99,7 +99,9 @@ export function setTextSetting(setting: TextSetting, value: string): Command {
 }
 
 export function strikeIsActive(state: EditorState): boolean {
-	const isStrike = (marks: readonly Mark[]) => marks.some((m) => m.type.name === 'typ_call' && m.attrs.name === 'strike');
+	function isStrike(marks: readonly Mark[]): boolean {
+		return marks.some((m) => m.type.name === 'typ_call' && m.attrs.name === 'strike');
+	}
 	if (state.selection.empty) return isStrike(state.storedMarks ?? state.selection.$from.marks());
 	let active = false;
 	state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
@@ -108,17 +110,19 @@ export function strikeIsActive(state: EditorState): boolean {
 	return active;
 }
 
-export const toggleStrike: Command = (state, dispatch) => {
+export function toggleStrike(state: EditorState, dispatch?: Parameters<Command>[1]): boolean {
 	const remove = strikeIsActive(state);
 	return changeMarks((marks) =>
 		remove
 			? marks.filter((m) => m.type.name !== 'typ_call' || m.attrs.name !== 'strike')
 			: [...marks, state.schema.marks.typ_call.create({ name: 'strike' })]
 	)(state, dispatch);
-};
+}
 
 /** Clear presentation only: hyperlinks and the document's block structure survive. */
-export const clearTextFormatting: Command = changeMarks((marks) => marks.filter((m) => m.type.name === 'link'));
+export function clearTextFormatting(state: EditorState, dispatch?: Parameters<Command>[1]): boolean {
+	return changeMarks((marks) => marks.filter((m) => m.type.name === 'link'))(state, dispatch);
+}
 
 function alignmentContext(state: EditorState) {
 	const { $from, $to } = state.selection;
