@@ -10,6 +10,7 @@ import { createTemplateEditorSettings, createLocalImageSettings } from '$lib/edi
 import ImageOverlay from '$lib/editor/visual/extensions/image/ImageOverlay.svelte';
 
 type OverlayHost = {
+	__svelteComponent?: Record<string, unknown>;
 	__svelteComponentProps?: { node: PMNode; view: EditorView; getPos: () => number | undefined };
 } & HTMLElement;
 
@@ -25,7 +26,7 @@ function mdUpdateOverlay(overlay: Node, getPos: () => number | undefined, view: 
 		return;
 	}
 	const componentProps = $state({ node, view, getPos, dialect: 'markdown' as const });
-	mount(ImageOverlay, { target: overlay, props: componentProps });
+	overlayHost.__svelteComponent = mount(ImageOverlay, { target: overlay, props: componentProps });
 	overlayHost.__svelteComponentProps = componentProps;
 }
 

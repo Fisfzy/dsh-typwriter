@@ -32,6 +32,7 @@ export type ImagePluginSettings<T = any> = {
 	extraAttributes: Record<string, string | null>;
 	createOverlay: (node: PMNode, getPos: () => number | undefined, view: EditorView) => Node | undefined;
 	updateOverlay: (overlayRoot: Node, getPos: () => number | undefined, view: EditorView, node: PMNode) => void;
+	destroyOverlay?: (overlayRoot: Node) => void;
 	defaultTitle: string;
 	defaultAlt: string;
 	enableResize: boolean;

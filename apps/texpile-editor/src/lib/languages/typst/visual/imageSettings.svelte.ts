@@ -12,6 +12,7 @@ import { typstCropFormat } from './extensions/typstImageCrop';
 import { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './typstDocumentPlugins';
 
 type OverlayHost = {
+	__svelteComponent?: Record<string, unknown>;
 	__svelteComponentProps?: { node: PMNode; view: EditorView; getPos: () => number | undefined };
 } & HTMLElement;
 
@@ -27,7 +28,7 @@ function typUpdateOverlay(overlay: Node, getPos: () => number | undefined, view:
 		return;
 	}
 	const componentProps = $state({ node, view, getPos, dialect: 'typst' as const });
-	mount(ImageOverlay, { target: overlay, props: componentProps });
+	overlayHost.__svelteComponent = mount(ImageOverlay, { target: overlay, props: componentProps });
 	overlayHost.__svelteComponentProps = componentProps;
 }
 
