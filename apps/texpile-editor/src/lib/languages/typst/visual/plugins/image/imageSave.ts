@@ -34,21 +34,52 @@ function topLevelArgs(list: string): string[] {
 	return args;
 }
 
-export function imageSave(node: Node, ctx: Ctx, core: TypstSaveCore): string {
-	const rawOpts = typeof node.attrs.options === 'string' ? node.attrs.options.trim() : '';
-	let optsStr = rawOpts;
-	// a drag-resize leaves snapped pixel width/maxWidth attrs (never set by the converter);
-	// translate them to a percent of the text column, replacing any width: already carried.
-	// wysiwym by design - the editor column stands in for the page width
-	const w = Number(node.attrs.width);
+const WIDTH_OPTION = /^\s*width\s*:\s*/;
+
+function imageOptions(node: Node): string {
+	return typeof node.attrs.options === 'string' ? node.attrs.options.trim() : '';
+}
+
+export function typstImagePercent(fraction: number): string {
+	return `${Math.min(100, Math.max(1, Math.round(fraction * 100)))}%`;
+}
+
+function legacyWidth(node: Node): string {
+	const width = Number(node.attrs.width);
 	const max = Number(node.attrs.maxWidth);
-	if (Number.isFinite(w) && Number.isFinite(max) && w > 0 && max > 0) {
-		const pct = Math.min(100, Math.max(1, Math.round((w / max) * 100)));
-		const rest = topLevelArgs(rawOpts)
-			.map((s) => s.trim())
-			.filter((s) => s && !/^width:/.test(s));
-		optsStr = [`width: ${pct}%`, ...rest].join(', ');
-	}
+	return Number.isFinite(width) && Number.isFinite(max) && width > 0 && max > 0 ? typstImagePercent(width / max) : '';
+}
+
+export function typstImageWidth(node: Node): string {
+	const legacy = legacyWidth(node);
+	if (legacy) return legacy;
+	const width = topLevelArgs(imageOptions(node)).find((arg) => WIDTH_OPTION.test(arg));
+	return width?.replace(WIDTH_OPTION, '').trim() ?? '';
+}
+
+function optionsWithWidth(node: Node, width: string): string {
+	const rest = topLevelArgs(imageOptions(node))
+		.filter((arg) => !WIDTH_OPTION.test(arg))
+		.map((arg) => arg.trim())
+		.filter(Boolean);
+	return [...(width ? [`width: ${width}`] : []), ...rest].join(', ');
+}
+
+export function writeTypstImageWidth(node: Node, width: string): Node['attrs'] {
+	return { ...node.attrs, options: optionsWithWidth(node, width) || null, width: null, maxWidth: null, height: null };
+}
+
+export function typstImageWidthPx(node: Node, maxWidth: number, em: number): number | undefined {
+	const width = /^(\d*\.?\d+)(%|pt|mm|cm|in|em)$/.exec(typstImageWidth(node));
+	if (!width) return undefined;
+	const unitScale: Record<string, number> = { '%': maxWidth / 100, pt: 96 / 72, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, em };
+	const pixels = Number(width[1]) * unitScale[width[2]];
+	return Number.isFinite(pixels) ? Math.max(1, pixels) : undefined;
+}
+
+export function imageSave(node: Node, ctx: Ctx, core: TypstSaveCore): string {
+	const legacy = legacyWidth(node);
+	const optsStr = legacy ? optionsWithWidth(node, legacy) : imageOptions(node);
 	const opts = optsStr ? `, ${optsStr}` : '';
 	const img = wrapInCrop(`image(${typStr(String(node.attrs.src ?? ''))}${opts})`, (node.attrs.crop as TypstCrop | null) ?? null);
 	const showCaption = node.attrs.showCaption !== false;

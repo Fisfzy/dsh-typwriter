@@ -41,6 +41,8 @@ export type ImagePluginSettings<T = any> = {
 	minSize: number;
 	maxSize: number;
 	scaleImage: boolean;
+	sourceWidth?: (node: PMNode, maxWidth: number, em: number) => number | undefined;
+	writeResizeWidth?: (node: PMNode, fraction: number) => PMNode['attrs'];
 	createState: (pluginSettings: ImagePluginSettings) => StateField<T>;
 	createDecorations: (state: EditorState) => DecorationSet;
 	findPlaceholder: (state: EditorState, id: object) => number | undefined;

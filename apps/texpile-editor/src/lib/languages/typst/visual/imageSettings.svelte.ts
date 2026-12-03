@@ -1,6 +1,5 @@
 // Image plugin settings for the typst editor: same pipeline as the tex and md editors. Drag
-// handles are on, wysiwym-style: the drag's snapped pixel width becomes `width: N%` of the text
-// column in the serializer (the source's other options stay verbatim). The overlay mounts with
+// handles write a snapped percentage of the text column, as the width field does. The overlay mounts with
 // dialect="typst", which hides the LaTeX-only chrome (size slider, numbering and spanning
 // toggles) and offers the raw typst width field and the <label> instead.
 import { mount } from 'svelte';
@@ -10,6 +9,7 @@ import type { ImagePluginSettings } from '$lib/editor/visual/extensions/image/ty
 import { createTemplateEditorSettings, createLocalImageSettings } from '$lib/editor/visual/extensions/image/imageplugin.svelte';
 import ImageOverlay from '$lib/editor/visual/extensions/image/ImageOverlay.svelte';
 import { typstCropFormat } from './extensions/typstImageCrop';
+import { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './typstDocumentPlugins';
 
 type OverlayHost = {
 	__svelteComponentProps?: { node: PMNode; view: EditorView; getPos: () => number | undefined };
@@ -33,5 +33,12 @@ function typUpdateOverlay(overlay: Node, getPos: () => number | undefined, view:
 
 export function createTypstImageSettings(imageDir?: () => string): ImagePluginSettings {
 	const base = imageDir ? createLocalImageSettings(imageDir) : createTemplateEditorSettings();
-	return { ...base, enableResize: true, updateOverlay: typUpdateOverlay, cropFormat: typstCropFormat };
+	return {
+		...base,
+		enableResize: true,
+		updateOverlay: typUpdateOverlay,
+		cropFormat: typstCropFormat,
+		sourceWidth: typstImageWidthPx,
+		writeResizeWidth: (node, fraction) => writeTypstImageWidth(node, typstImagePercent(fraction))
+	};
 }
