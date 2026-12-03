@@ -1,6 +1,6 @@
 import type { Command } from 'prosemirror-state';
 import { addColumnAfter, addColumnBefore, deleteColumn, selectedRect } from 'prosemirror-tables';
-import { tableColumnSpec } from '../plugins/table/save/tableSerializer';
+import { tableColumnSpec } from '../typstDocumentPlugins';
 import { arraySpec, setTableColumnsInTransaction, visualWidths } from './tableColumns';
 
 function withColumnTracks(command: Command, edit: 'before' | 'after' | 'delete'): Command {
