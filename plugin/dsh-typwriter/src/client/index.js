@@ -2,6 +2,7 @@
 // 主区用一个同源 iframe 装载 Texpile 的渲染端 SPA（/typwriter/），
 // 这样 Texpile 的 Tailwind/全局 CSS 不会污染 DSH 主题，也不需要跨框架桥接。
 const React = require('react');
+import { createResidentFrame } from './residentFrame.js';
 
 const KEY = 'typwriter';
 // 带 #/workspace：直接落到工作区，不在启动屏停留
@@ -11,10 +12,9 @@ const SRC = '/typwriter/#/workspace';
 // DSH 的 main 槽位按 key 精确分发：切到别的面板，这里注册的组件就被卸载，iframe 跟着销毁；
 // 切回来再挂一次，整个写作台从头加载（首屏约 10MB、九十多个请求），撤销历史也没了。
 //
-// 做法：iframe 只建一次，挂在 DSH 根容器之后，不随组件卸载。组件本身只渲染一个占位块，
-// 激活时把 iframe 定位覆盖到占位块上，卸载时只是隐藏（display:none 不会让 iframe 重载；
-// 但在 DOM 里移动它会，所以永远不挪它）。层叠顺序沿用文档顺序：在 DSH 之后、在后来
-// 创建的浮层（菜单、对话框）之前。
+// 做法：iframe 只建一次，挂在 DSH 根容器之后的固定裁剪框里，不随组件卸载。组件本身只渲染一个占位块，
+// 激活时把裁剪框定位覆盖到占位块上，拖拽 DSH 分隔条时只动裁剪框、冻结 iframe 宽高避免逐帧重排，
+// 卸载时只是隐藏（display:none 不会让 iframe 重载；但在 DOM 里移动它会，所以永远不挪它）。
 //
 // 关掉这个行为（回到每次切回都重载）：localStorage['typwriter:keep-alive'] = 'off'
 const KEEP_ALIVE_KEY = 'typwriter:keep-alive';
@@ -28,75 +28,15 @@ function keepAlive() {
 
 let resident = null;
 
-function scheduleSync() {
-  const state = resident;
-  if (!state || state.raf) return;
-  state.raf = requestAnimationFrame(() => {
-    state.raf = 0;
-    const { frame } = state;
-    let rect = null;
-    for (const anchor of state.anchors) {
-      const r = anchor.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        rect = r;
-        break;
-      }
-    }
-    if (!rect) {
-      if (frame.style.display !== 'none') {
-        frame.style.display = 'none';
-        // 隐藏的页面里定时器会被浏览器节流：告诉它先把待写的缓冲落盘
-        try {
-          frame.contentWindow?.postMessage({ type: 'typwriter:host-hidden' }, location.origin);
-        } catch {
-          /* 跨源或已销毁：忽略 */
-        }
-      }
-      return;
-    }
-    frame.style.display = 'block';
-    frame.style.left = `${rect.left}px`;
-    frame.style.top = `${rect.top}px`;
-    frame.style.width = `${rect.width}px`;
-    frame.style.height = `${rect.height}px`;
-  });
-}
-
-/** 把常驻 iframe 挂到 anchor 所在的 DSH 根容器之后（anchor 此时已在文档里） */
-function mountFrame(frame, anchor) {
-  let top = anchor;
-  while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
-  if (top.parentElement === document.body) top.after(frame);
-  else document.body.appendChild(frame);
-}
-
 function getResident(anchor) {
   if (resident) return resident;
-  const frame = document.createElement('iframe');
-  frame.src = SRC;
-  frame.title = 'Typwriter';
-  // 同源 iframe，允许脚本与同源 cookie
-  frame.setAttribute('allow', 'clipboard-read; clipboard-write');
-  frame.style.cssText = 'position:fixed;border:0;margin:0;background:transparent;display:none;';
-  mountFrame(frame, anchor);
-  resident = { frame, anchors: new Set(), raf: 0, observer: null };
-  // 占位块尺寸跟着 DSH 的分栏、窗口大小变；观察器与 resize 监听建一次，页面存活期间不拆
-  if (typeof ResizeObserver !== 'undefined') resident.observer = new ResizeObserver(scheduleSync);
-  window.addEventListener('resize', scheduleSync);
+  resident = createResidentFrame({ src: SRC, title: 'Typwriter', anchor });
   return resident;
 }
 
 /** 面板激活：登记占位块并把 iframe 覆盖上去；返回的函数在面板卸载时调用（只隐藏，不销毁） */
 function attach(anchor) {
-  const state = getResident(anchor);
-  state.anchors.add(anchor);
-  state.observer?.observe(anchor);
-  scheduleSync();
-  return () => {
-    state.observer?.unobserve(anchor);
-    state.anchors.delete(anchor);
-    scheduleSync();
-  };
+  return getResident(anchor).attach(anchor);
 }
 
 // 统一品牌形象（精简线条版，与管理页 icon.svg 同一设计语言）：一张纸、几行字、一支斜放的笔。

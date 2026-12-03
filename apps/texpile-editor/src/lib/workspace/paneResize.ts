@@ -22,18 +22,38 @@ type DragOptions = {
 export function startDrag(e: MouseEvent, { compute, apply, commit, onState }: DragOptions): void {
 	e.preventDefault();
 	onState?.(true);
+	let raf = 0;
+	let pending: number | null = null;
+	function flush() {
+		raf = 0;
+		if (pending !== null) {
+			const next = pending;
+			pending = null;
+			apply(next);
+		}
+	}
 	function onMove(ev: MouseEvent) {
 		const next = compute(ev);
-		if (next !== null) apply(next);
+		if (next === null) return;
+		pending = next;
+		if (typeof requestAnimationFrame === 'function') {
+			if (!raf) raf = requestAnimationFrame(flush);
+		} else {
+			flush();
+		}
 	}
 	function onUp() {
 		window.removeEventListener('mousemove', onMove);
 		window.removeEventListener('mouseup', onUp);
+		window.removeEventListener('blur', onUp);
+		if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+		flush();
 		onState?.(false);
 		commit();
 	}
 	window.addEventListener('mousemove', onMove);
 	window.addEventListener('mouseup', onUp);
+	window.addEventListener('blur', onUp);
 }
 
 type NudgeOptions = {

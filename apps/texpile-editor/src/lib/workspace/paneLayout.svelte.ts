@@ -191,7 +191,12 @@ export class PaneLayout {
 		// from shut, the drag measures out from the edge, so pulling the handle back into the window
 		// is what reopens it - starting from the remembered width would snap it open on the first px
 		const startW = this.sidebarOpen ? this.sidebarWidth : 0;
-		startDrag(e, { compute: (ev) => startW + ev.clientX - startX, apply: this.setSidebar, commit: this.commitSidebar });
+		startDrag(e, {
+			compute: (ev) => startW + ev.clientX - startX,
+			apply: this.setSidebar,
+			commit: this.commitSidebar,
+			onState: (d) => (this.paneDragging = d)
+		});
 	};
 
 	resizeSidebarByKey = (e: KeyboardEvent) =>

@@ -36,13 +36,28 @@
 		placement?: 'pane' | 'file' | 'window';
 		/** the project's controls (Compile and the rest), at the start of the top view's bar */
 		controls?: Snippet;
+		/** a splitter is being dragged; hold the pages container width instead of reflowing every frame */
+		paneDragging?: boolean;
 	};
-	let { filename, src, onPageClick, label, onPopout, placement = 'window', controls }: Props = $props();
+	let { filename, src, onPageClick, label, onPopout, placement = 'window', controls, paneDragging = false }: Props = $props();
 	const asTabStrip = $derived(placement === 'pane');
 	const inEditor = $derived(placement === 'file');
 	// the preview splits; a .pdf opened as a tab is a file like any other
 	const splittable = $derived(placement !== 'file');
 	const inverted = $derived(pagesInverted());
+
+	let pagesBox = $state<HTMLDivElement | null>(null);
+	let frozenWidth = $state<number | null>(null);
+	$effect(() => {
+		if (paneDragging) {
+			if (frozenWidth === null && pagesBox) {
+				const w = Math.round(pagesBox.getBoundingClientRect().width);
+				if (w > 0) frozenWidth = w;
+			}
+		} else {
+			frozenWidth = null;
+		}
+	});
 
 	let actions: PdfViewerActions | null = null;
 	/** SyncTeX forward search: scroll to and flash a box. (x, y) is the box origin in PDF points, top-left, y down. */
@@ -189,46 +204,54 @@
 		<PdfViewer src={pdfSource} documentKey={docKey} downloadFilename={filename} onSavePdf={savePdfBytes}>
 			{@render toolbar(0)}
 			<PdfActionsBridge onActions={(a) => (actions = a)} />
-			<PdfSplitViews
-				split={splittable && layout.current.pdfSplit}
-				fraction={layout.current.pdfSplitFraction}
-				onResize={(f) => updateLayout({ pdfSplitFraction: f })}
-				link={placement === 'pane' && editorGroups.rowTops.length > 1 ? rowLink : null}
-				edge={asTabStrip ? 36 : 40}
-			>
-				{#snippet view(place)}
-					{#if place > 0}{@render toolbar(place)}{/if}
-					<!-- the find bar drops over the pages, under the toolbar -->
-					<div
-						class="relative flex min-h-0 flex-1 flex-col"
-						data-pdf-view
-						tabindex="-1"
-						{@attach pdfViewFind(
-							() => (finds[place] = !finds[place]),
-							() => (finds[place] = false)
-						)}
+			<div bind:this={pagesBox} class="flex min-h-0 flex-1 flex-col" class:overflow-hidden={frozenWidth !== null}>
+				<div
+					class="flex min-h-0 flex-1 flex-col"
+					class:pointer-events-none={frozenWidth !== null}
+					style={frozenWidth !== null ? `width: ${frozenWidth}px` : undefined}
+				>
+					<PdfSplitViews
+						split={splittable && layout.current.pdfSplit}
+						fraction={layout.current.pdfSplitFraction}
+						onResize={(f) => updateLayout({ pdfSplitFraction: f })}
+						link={placement === 'pane' && editorGroups.rowTops.length > 1 ? rowLink : null}
+						edge={asTabStrip ? 36 : 40}
 					>
-						<PdfViewScope {place}><PdfSearchBar open={finds[place]} onClose={() => (finds[place] = false)} /></PdfViewScope>
-						<!-- darkMode inverts the page canvases.
-						     the scrollbar repeats app.css's, whose rule cannot reach into the shadow DOM -->
-						<ColorVisionFilter class="flex min-h-0 flex-1 flex-col">
-							<PdfRenderer
-								onPageClick={(page, x, y, text) =>
-									onPageClick?.(page, x, y, text, splittable && layout.current.pdfSplit ? place : undefined)}
-								darkMode={inverted}
-								backgroundColor="var(--pdf-page-area-bg)"
-								pageShadow="var(--page-shadow)"
-								scrollbarThumbColor="color-mix(in oklab, var(--color-surface-950-50) 30%, transparent)"
-								scrollbarTrackColor="transparent"
-								scrollbarThumbHoverColor="color-mix(in oklab, var(--color-surface-950-50) 45%, transparent)"
-								scrollbarWidth="10px"
-								scrollInsetRight={inEditor ? '3px' : undefined}
-								topInset={inEditor ? FLOATING_BAR_BOTTOM + 8 : 0}
-							/>
-						</ColorVisionFilter>
-					</div>
-				{/snippet}
-			</PdfSplitViews>
+						{#snippet view(place)}
+							{#if place > 0}{@render toolbar(place)}{/if}
+							<!-- the find bar drops over the pages, under the toolbar -->
+							<div
+								class="relative flex min-h-0 flex-1 flex-col"
+								data-pdf-view
+								tabindex="-1"
+								{@attach pdfViewFind(
+									() => (finds[place] = !finds[place]),
+									() => (finds[place] = false)
+								)}
+							>
+								<PdfViewScope {place}><PdfSearchBar open={finds[place]} onClose={() => (finds[place] = false)} /></PdfViewScope>
+								<!-- darkMode inverts the page canvases.
+								     the scrollbar repeats app.css's, whose rule cannot reach into the shadow DOM -->
+								<ColorVisionFilter class="flex min-h-0 flex-1 flex-col">
+									<PdfRenderer
+										onPageClick={(page, x, y, text) =>
+											onPageClick?.(page, x, y, text, splittable && layout.current.pdfSplit ? place : undefined)}
+										darkMode={inverted}
+										backgroundColor="var(--pdf-page-area-bg)"
+										pageShadow="var(--page-shadow)"
+										scrollbarThumbColor="color-mix(in oklab, var(--color-surface-950-50) 30%, transparent)"
+										scrollbarTrackColor="transparent"
+										scrollbarThumbHoverColor="color-mix(in oklab, var(--color-surface-950-50) 45%, transparent)"
+										scrollbarWidth="10px"
+										scrollInsetRight={inEditor ? '3px' : undefined}
+										topInset={inEditor ? FLOATING_BAR_BOTTOM + 8 : 0}
+									/>
+								</ColorVisionFilter>
+							</div>
+						{/snippet}
+					</PdfSplitViews>
+				</div>
+			</div>
 		</PdfViewer>
 	</div>
 {:else}
