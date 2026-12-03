@@ -8,6 +8,7 @@ import {
 	withVisualHeadings
 } from '$lib/editor/visual/extensions/tableofcontents/projectOutline';
 import { parseOutlineRaw } from '$lib/editor/visual/extensions/tableofcontents/latexHeadings';
+import { typstOutlineOf } from '$lib/workspace/projectIntel';
 
 const main = '/w/main.tex';
 const mainText = '\\begin{document}\n\\section{Intro}\n\\input{a}\n\\input{b}\n\\section{End}\n\\end{document}\n';
@@ -103,6 +104,32 @@ describe('project outline', () => {
 			'End /w/main.typ'
 		]);
 		expect(typstProjectOutline({ main: '/w/main.typ', open: '/w/notes.typ', openOutline: open, outlines })).toBeNull();
+	});
+
+	it('follows relative and workspace-root Typst includes in place, skipping missing files and cycles', async () => {
+		const root = '/w';
+		const main = '/w/paper/main.typ';
+		const methods = '/w/paper/chapters/methods.typ';
+		const results = '/w/shared/results.typ';
+		const starting = await typstOutlineOf('= Introduction\n#include "chapters/methods.typ"\n= Conclusion\n');
+		const chapters = {
+			[methods]: await typstOutlineOf(
+				'Preface\n\n= Methods\n#include "/shared/missing.typ"\n#include "/shared/results.typ"\n= Discussion\n'
+			),
+			[results]: await typstOutlineOf('Preface\n\n== Results\n#include "../paper/./main.typ"\n')
+		};
+		const project = { ...chapters, [main]: starting };
+		expect(guessedTypstMain(results, { ...project, [results]: { ...chapters[results], includes: [] } }, root)).toBe(main);
+		const items = typstProjectOutline({ main, open: main, openOutline: starting, outlines: chapters, root });
+		expect(items?.map(({ text, file, line }) => [text, file ?? 'here', line])).toEqual([
+			['Introduction', 'here', 1],
+			['Methods', methods, 3],
+			['Results', results, 3],
+			['Discussion', methods, 6],
+			['Conclusion', 'here', 3]
+		]);
+		const fromResults = typstProjectOutline({ main, open: results, openOutline: chapters[results], outlines: project, root });
+		expect(fromResults?.filter((item) => !item.file)).toEqual(chapters[results].items);
 	});
 
 	// a folder whose main file nobody chose yet still shows the paper around a fragment
