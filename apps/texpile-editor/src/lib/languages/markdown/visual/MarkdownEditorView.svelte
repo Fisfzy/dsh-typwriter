@@ -27,6 +27,7 @@
 	import { inputRules, textblockTypeInputRule, wrappingInputRule, InputRule, undoInputRule } from 'prosemirror-inputrules';
 	import { selectFigureBackward, selectFigureForward } from '$lib/editor/visual/figureDeleteGuard';
 	import { deleteEmptyBlockForward, deleteEmptyFirstBlock } from '$lib/editor/visual/emptyBlockDelete';
+	import { inlineMathRule } from '$lib/editor/visual/extensions/inputrules/inlineMathRule';
 	import { visualFindPlugin } from '$lib/editor/visual/find/visualFindPlugin';
 	import { mdSchema } from './schema';
 	import { markdownCopyPlugin } from './clipboard';
@@ -168,6 +169,7 @@
 
 	// markdown-flavored autoformat: # headings, > quotes, ``` fences, --- rules
 	const mdInputRules = [
+		inlineMathRule,
 		textblockTypeInputRule(/^(#{1,6})\s$/, mdSchema.nodes.heading, (m) => ({ level: m[1].length })),
 		wrappingInputRule(/^>\s$/, mdSchema.nodes.blockquote),
 		textblockTypeInputRule(/^```$/, mdSchema.nodes.code_block, { env: 'fence', args: '' }),

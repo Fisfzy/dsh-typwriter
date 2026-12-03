@@ -115,6 +115,50 @@ export const PATCHES = [
     replace: "(ENDS_ALNUM.test(out.slice(-2)) && STARTS_ALNUM.test(content)) ||\n\t\t\t\t(ENDS_ALNUM.test(runs[end].content.slice(-2)) && STARTS_ALNUM.test(textAfterSpan(runs, end, k)));"
   },
 
+  // ---------- 视觉编辑器：行内公式 ----------
+  {
+    id: "visual.typst-inline-math",
+    why: "Typst 视觉编辑器输入成对的 $ 时创建行内公式",
+    file: `${APP}/lib/languages/typst/visual/typstEditorSetup.ts`,
+    search: "const typInputRules = [\n\ttextblockTypeInputRule",
+    replace: "const typInputRules = [\n\tinlineMathRule,\n\ttextblockTypeInputRule"
+  },
+  {
+    id: "visual.typst-inline-math-import",
+    why: "Typst 视觉编辑器加载共享的行内公式输入规则",
+    file: `${APP}/lib/languages/typst/visual/typstEditorSetup.ts`,
+    search: "import { emDashRule, enDashRule, emDashUpgradeRule } from '$lib/editor/visual/extensions/inputrules/dashRules';\nimport { visualFindPlugin }",
+    replace: "import { emDashRule, enDashRule, emDashUpgradeRule } from '$lib/editor/visual/extensions/inputrules/dashRules';\nimport { inlineMathRule } from '$lib/editor/visual/extensions/inputrules/inlineMathRule';\nimport { visualFindPlugin }"
+  },
+  {
+    id: "visual.latex-inline-math",
+    why: "LaTeX 视觉编辑器输入成对的 $ 时创建行内公式",
+    file: `${APP}/lib/languages/latex/visual/latexEditorSetup.ts`,
+    search: "...listInputRules.map(listRuleWithoutIndent),\n\t\t\t\t...smartQuotes,",
+    replace: "...listInputRules.map(listRuleWithoutIndent),\n\t\t\t\tinlineMathRule,\n\t\t\t\t...smartQuotes,"
+  },
+  {
+    id: "visual.latex-inline-math-import",
+    why: "LaTeX 视觉编辑器加载共享的行内公式输入规则",
+    file: `${APP}/lib/languages/latex/visual/latexEditorSetup.ts`,
+    search: "import { emDashRule, enDashRule, emDashUpgradeRule } from '$lib/editor/visual/extensions/inputrules/dashRules';\nimport { RawFigureView }",
+    replace: "import { emDashRule, enDashRule, emDashUpgradeRule } from '$lib/editor/visual/extensions/inputrules/dashRules';\nimport { inlineMathRule } from '$lib/editor/visual/extensions/inputrules/inlineMathRule';\nimport { RawFigureView }"
+  },
+  {
+    id: "visual.markdown-inline-math",
+    why: "Markdown 视觉编辑器输入成对的 $ 时创建行内公式",
+    file: `${APP}/lib/languages/markdown/visual/MarkdownEditorView.svelte`,
+    search: "const mdInputRules = [\n\t\ttextblockTypeInputRule",
+    replace: "const mdInputRules = [\n\t\tinlineMathRule,\n\t\ttextblockTypeInputRule"
+  },
+  {
+    id: "visual.markdown-inline-math-import",
+    why: "Markdown 视觉编辑器加载共享的行内公式输入规则",
+    file: `${APP}/lib/languages/markdown/visual/MarkdownEditorView.svelte`,
+    search: "\timport { visualFindPlugin } from '$lib/editor/visual/find/visualFindPlugin';\n\timport { mdSchema }",
+    replace: "\timport { inlineMathRule } from '$lib/editor/visual/extensions/inputrules/inlineMathRule';\n\timport { visualFindPlugin } from '$lib/editor/visual/find/visualFindPlugin';\n\timport { mdSchema }"
+  },
+
   // ---------- 本地化：Upstream 硬编码英文 ----------
   {
     id: "i18n.more-actions",

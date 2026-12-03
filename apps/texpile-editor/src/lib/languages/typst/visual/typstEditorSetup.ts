@@ -47,6 +47,7 @@ import { selectFigureBackward, selectFigureForward } from '$lib/editor/visual/fi
 import { deleteEmptyBlockForward, deleteEmptyFirstBlock } from '$lib/editor/visual/emptyBlockDelete';
 import { liftFromStyleEnvironment } from '$lib/editor/visual/liftFromStyleEnvironment';
 import { emDashRule, enDashRule, emDashUpgradeRule } from '$lib/editor/visual/extensions/inputrules/dashRules';
+import { inlineMathRule } from '$lib/editor/visual/extensions/inputrules/inlineMathRule';
 import { visualFindPlugin } from '$lib/editor/visual/find/visualFindPlugin';
 import { typSchema } from './schema';
 import { typstDrawnEnvView } from './extensions/layout/typstEnvViews';
@@ -102,6 +103,7 @@ import { m } from '$lib/paraglide/messages';
 // typst-flavored autoformat: = headings, ``` fences, - / + / 1. lists. Deliberately no task
 // rule: the serializer has no typst form for a checkbox, so a task list must not be creatable.
 const typInputRules = [
+	inlineMathRule,
 	textblockTypeInputRule(/^(={1,6})\s$/, typSchema.nodes.heading, (m) => ({ level: m[1].length })),
 	textblockTypeInputRule(/^```$/, typSchema.nodes.code_block, { env: 'fence', args: '' }),
 	wrappingListInputRule<ListAttributes>(/^\s?[-*]\s$/, { kind: 'bullet' }),
