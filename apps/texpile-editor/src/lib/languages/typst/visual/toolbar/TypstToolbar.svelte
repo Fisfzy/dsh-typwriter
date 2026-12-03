@@ -6,7 +6,25 @@
 	// hold, nothing more. Math goes through MathLive (the math nodes hold LaTeX, the serializer
 	// round-trips it to typst); a focused mathfield swaps in the shared MathToolbar.
 	import { tip } from '$lib/components/tooltip.svelte';
-	import { Bold, Italic, Underline, Code, List, ListOrdered, Link as LinkIcon, Quote, Minus, BoxSelect } from '@lucide/svelte';
+	import {
+		Bold,
+		Italic,
+		Underline,
+		Code,
+		List,
+		ListOrdered,
+		Link as LinkIcon,
+		Quote,
+		Minus,
+		BoxSelect,
+		Strikethrough,
+		AlignLeft,
+		AlignCenter,
+		AlignRight,
+		RemoveFormatting
+	} from '@lucide/svelte';
+	import TextSettings from './TextSettings.svelte';
+	import { activeAlignment, clearTextFormatting, setAlignment, strikeIsActive, toggleStrike } from './formatting';
 	import { selectParentNode, toggleMark } from 'prosemirror-commands';
 	import { createWrapInListCommand } from 'prosemirror-flat-list';
 	import type { EditorState, Transaction } from 'prosemirror-state';
@@ -62,10 +80,14 @@
 	}
 	// keep the caret in the editor when the toolbar chrome itself is clicked
 	function preventEditorFocusLoss(e: MouseEvent) {
+		// Native font/size fields need focus; ProseMirror keeps its selection while they are edited.
+		if ((e.target as HTMLElement).closest('input, select')) return;
 		e.preventDefault();
 	}
 
 	let active = $state<{ strong?: boolean; em?: boolean; code?: boolean; link?: boolean; u?: boolean; sup?: boolean; sub?: boolean }>({});
+	const strike = $derived(editorViewStore.current ? strikeIsActive(editorViewStore.current.state) : false);
+	const alignment = $derived(editorViewStore.current ? activeAlignment(editorViewStore.current.state) : '');
 	let activeTextColor = $state<string | null>(null);
 	let activeHighlightColor = $state<string | null>(null);
 	$effect(() => {
@@ -90,7 +112,7 @@
 
 {#snippet iconButton(label: string, isActive: boolean, cmd: Cmd, IconComp: typeof Bold, iconClass = 'h-5 w-5')}
 	<div class={`toolbarButton ${isActive ? 'preset-tonal-primary' : 'hover:preset-tonal'}`}>
-		<button onclick={keepEditorFocus(cmd)} class="flex items-center p-1" aria-label={label} use:tip={label}>
+		<button onclick={keepEditorFocus(cmd)} class="flex items-center p-1" aria-label={label} aria-pressed={isActive} use:tip={label}>
 			<IconComp class={iconClass} />
 		</button>
 	</div>
@@ -123,6 +145,20 @@
 						Underline,
 						'h-5 w-5 translate-y-[1.5px]'
 					)}
+				{/snippet}
+				{#snippet tb_textsettings()}<TextSettings />{/snippet}
+				{#snippet tb_strike()}
+					{@render iconButton(m.typ_toolbar_strike(), strike, toggleStrike, Strikethrough)}
+				{/snippet}
+				{#snippet tb_clear()}
+					{@render iconButton(m.typ_toolbar_clear(), false, clearTextFormatting, RemoveFormatting)}
+				{/snippet}
+				{#snippet tb_alignment()}
+					<div class="flex shrink-0 items-center gap-1">
+						{@render iconButton(m.typ_toolbar_left(), alignment === 'left', setAlignment('left'), AlignLeft)}
+						{@render iconButton(m.typ_toolbar_center(), alignment === 'center', setAlignment('center'), AlignCenter)}
+						{@render iconButton(m.typ_toolbar_right(), alignment === 'right', setAlignment('right'), AlignRight)}
+					</div>
 				{/snippet}
 				{#snippet tb_supsub()}
 					<div class="flex">
@@ -187,9 +223,13 @@
 					menuLabel={m.toolbar_more_actions_aria()}
 					items={[
 						{ id: 'heading', render: tb_heading },
+						{ id: 'textsettings', render: tb_textsettings },
 						{ id: 'bold', render: tb_bold },
 						{ id: 'italic', render: tb_italic },
 						{ id: 'underline', render: tb_underline },
+						{ id: 'strike', render: tb_strike },
+						{ id: 'clear', render: tb_clear },
+						{ id: 'alignment', render: tb_alignment },
 						{ id: 'supsub', render: tb_supsub },
 						{ id: 'textcolor', render: tb_textcolor },
 						{ id: 'highlight', render: tb_highlight },

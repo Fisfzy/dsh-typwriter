@@ -19,6 +19,15 @@ export function typstTextStyle(args: string): string {
 	const call = readTypstCall(`#text(${args})`);
 	if (!call) return '';
 	const declarations: string[] = [];
+	const font = namedArg(call, 'font');
+	if (font?.kind === 'Str') {
+		try {
+			const family: unknown = JSON.parse(font.value);
+			if (typeof family === 'string') declarations.push(`font-family: ${JSON.stringify(family)}`);
+		} catch {
+			// Non-JSON Typst escapes stay source-only.
+		}
+	}
 	const [first] = positionalArgs(call);
 	const size = namedArg(call, 'size') ?? first ?? null;
 	const sizeCss = size ? typstLengthCss(size.node, call.source) : null;
