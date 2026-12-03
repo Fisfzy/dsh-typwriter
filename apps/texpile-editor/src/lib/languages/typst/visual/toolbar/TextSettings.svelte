@@ -25,7 +25,7 @@
 
 <div class="flex shrink-0 items-center gap-1">
 	<select
-		class="border-surface-300-700 bg-surface-50-950 h-7 w-36 rounded border px-1 text-sm"
+		class="border-surface-300-700 bg-surface-50-950 h-7 w-44 truncate rounded border px-1 text-sm"
 		aria-label={m.typ_toolbar_font()}
 		value={font}
 		onchange={(event) => apply('font', event.currentTarget.value)}
@@ -38,7 +38,7 @@
 		type="number"
 		class="border-surface-300-700 bg-surface-50-950 h-7 w-16 rounded border px-1 text-sm"
 		aria-label={m.typ_toolbar_size()}
-		placeholder={m.typ_toolbar_size()}
+		placeholder="pt"
 		min="1"
 		max="200"
 		step="0.5"
