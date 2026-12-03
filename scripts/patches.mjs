@@ -191,6 +191,97 @@ import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTable
 
   // ---------- Typst：视觉编辑器序列化 ----------
   {
+    id: "typst.image-width-settings",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/types.ts`,
+    search: "\tscaleImage: boolean;\n\tcreateState:",
+    replace: "\tscaleImage: boolean;\n\tsourceWidth?: (node: PMNode, maxWidth: number, em: number) => number | undefined;\n\twriteResizeWidth?: (node: PMNode, fraction: number) => PMNode['attrs'];\n\tcreateState:"
+  },
+  {
+    id: "typst.image-width-render",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/plugin/imageNodeView.ts`,
+    search: "\t\t\t\t\tupdatedNode.attrs.width,\n\t\t\t\t\tupdatedNode.attrs.height,\n\t\t\t\t\tupdatedNode.attrs.maxWidth",
+    replace: "\t\t\t\t\tpluginSettings.sourceWidth\n\t\t\t\t\t\t? pluginSettings.sourceWidth(updatedNode, maxWidth, parseFloat(getComputedStyle(root).fontSize))\n\t\t\t\t\t\t: updatedNode.attrs.width,\n\t\t\t\t\tpluginSettings.sourceWidth ? undefined : updatedNode.attrs.height,\n\t\t\t\t\tpluginSettings.sourceWidth ? undefined : updatedNode.attrs.maxWidth"
+  },
+  {
+    id: "typst.image-width-render-start",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/plugin/imageNodeView.ts`,
+    search: "if (!pos || (pluginSettings.enableResize && !dimensions))",
+    replace: "if (pos === undefined || (pluginSettings.enableResize && !dimensions))"
+  },
+  {
+    id: "typst.image-width-drag-start",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/plugin/resize/createResizeControls.ts`,
+    search: "if (!pos) return;",
+    replace: "if (pos === undefined) return;"
+  },
+  {
+    id: "typst.image-width-drag",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/plugin/resize/createResizeControls.ts`,
+    search: "const attrs = {\n\t\t\t\t\t...currentNode.attrs,",
+    replace: "const attrs = pluginSettings.writeResizeWidth?.(currentNode, snappedFrac) ?? {\n\t\t\t\t\t...currentNode.attrs,"
+  },
+  {
+    id: "typst.image-width-drag-aspect",
+    why: "Typst 宽度拖拽期间保持图像纵横比",
+    file: `${APP}/lib/editor/visual/extensions/image/plugin/resize/createResizeControls.ts`,
+    search: "const resizeFunction = resizeFunctions[direction];",
+    replace: "const resizeFunction = pluginSettings.writeResizeWidth ? setSize : resizeFunctions[direction];"
+  },
+  {
+    id: "typst.image-width-drag-handles",
+    why: "Typst 仅提供能提交到文档宽度的拖拽手柄",
+    file: `${APP}/lib/editor/visual/extensions/image/plugin/resize/createResizeControls.ts`,
+    search: "\t(Object.keys(ResizeDirection) as Array<keyof typeof ResizeDirection>).map((direction) =>\n\t\tcreateResizeControl(controlsRoot, ResizeDirection[direction], getPos, node, view, image, setResizeActive, maxWidth, pluginSettings)\n\t);",
+    replace: "\tfor (const direction of Object.values(ResizeDirection)) {\n\t\tif (pluginSettings.writeResizeWidth && (direction === ResizeDirection.TOP || direction === ResizeDirection.BOTTOM)) continue;\n\t\tcreateResizeControl(controlsRoot, direction, getPos, node, view, image, setResizeActive, maxWidth, pluginSettings);\n\t}"
+  },
+  {
+    id: "typst.image-width-overlay-import",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/ImageSettingsPanel.svelte`,
+    search: "\timport { sanitizeLabel } from '$lib/editor/visual/label';\n\timport { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';",
+    replace: "\timport { sanitizeLabel } from '$lib/editor/visual/label';\n\timport { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/plugins/image/imageSave';\n\timport { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';"
+  },
+  {
+    id: "typst.image-width-overlay",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/editor/visual/extensions/image/ImageSettingsPanel.svelte`,
+    search: "\t// typst sizing: the `options` attr is the verbatim extra-args slice of image(...); this field\n\t// edits ONLY its width: entry and re-emits everything else untouched. Comma-splitting is fine\n\t// for the flat arg lists image() takes; a call complex enough to break it never became an\n\t// image node in the first place.\n\tconst typstWidth = $derived.by(() => {\n\t\tconst w = String(node.attrs.options ?? '').match(/(?:^|,)\\s*width:\\s*([^,]+)/);\n\t\treturn w ? w[1].trim() : '';\n\t});\n\tfunction setTypstWidth(raw: string) {\n\t\tconst trimmed = raw.trim();\n\t\t// a Typst length or 'auto'; anything else would be spliced into the call and break it\n\t\tif (trimmed && !/^([0-9]*\\.?[0-9]+(%|pt|mm|cm|in|em|fr)|auto)$/.test(trimmed)) return;\n\t\tconst rest = String(node.attrs.options ?? '')\n\t\t\t.split(',')\n\t\t\t.map((s) => s.trim())\n\t\t\t.filter((s) => s && !/^width:/.test(s));\n\t\tconst next = [...(trimmed ? [`width: ${trimmed}`] : []), ...rest].join(', ');\n\t\tupdateAttrs({ options: next || null });\n\t}",
+    replace: "\tconst typstWidth = $derived(typstImageWidth(node));\n\tfunction setTypstWidth(raw: string) {\n\t\tconst trimmed = raw.trim();\n\t\tif (trimmed && !/^([0-9]*\\.?[0-9]+(%|pt|mm|cm|in|em|fr)|auto)$/.test(trimmed)) return;\n\t\tupdateAttrs(writeTypstImageWidth(node, trimmed));\n\t}"
+  },
+  {
+    id: "typst.image-width-options",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/languages/typst/visual/plugins/image/imageSave.ts`,
+    search: "export function imageSave(node: Node, ctx: Ctx, core: TypstSaveCore): string {\n\tconst rawOpts = typeof node.attrs.options === 'string' ? node.attrs.options.trim() : '';\n\tlet optsStr = rawOpts;\n\t// a drag-resize leaves snapped pixel width/maxWidth attrs (never set by the converter);\n\t// translate them to a percent of the text column, replacing any width: already carried.\n\t// wysiwym by design - the editor column stands in for the page width\n\tconst w = Number(node.attrs.width);\n\tconst max = Number(node.attrs.maxWidth);\n\tif (Number.isFinite(w) && Number.isFinite(max) && w > 0 && max > 0) {\n\t\tconst pct = Math.min(100, Math.max(1, Math.round((w / max) * 100)));\n\t\tconst rest = topLevelArgs(rawOpts)\n\t\t\t.map((s) => s.trim())\n\t\t\t.filter((s) => s && !/^width:/.test(s));\n\t\toptsStr = [`width: ${pct}%`, ...rest].join(', ');\n\t}",
+    replace: "const WIDTH_OPTION = /^\\s*width\\s*:\\s*/;\n\nfunction imageOptions(node: Node): string {\n\treturn typeof node.attrs.options === 'string' ? node.attrs.options.trim() : '';\n}\n\nexport function typstImagePercent(fraction: number): string {\n\treturn `${Math.min(100, Math.max(1, Math.round(fraction * 100)))}%`;\n}\n\nfunction legacyWidth(node: Node): string {\n\tconst width = Number(node.attrs.width);\n\tconst max = Number(node.attrs.maxWidth);\n\treturn Number.isFinite(width) && Number.isFinite(max) && width > 0 && max > 0 ? typstImagePercent(width / max) : '';\n}\n\nexport function typstImageWidth(node: Node): string {\n\tconst legacy = legacyWidth(node);\n\tif (legacy) return legacy;\n\tconst width = topLevelArgs(imageOptions(node)).find((arg) => WIDTH_OPTION.test(arg));\n\treturn width?.replace(WIDTH_OPTION, '').trim() ?? '';\n}\n\nfunction optionsWithWidth(node: Node, width: string): string {\n\tconst rest = topLevelArgs(imageOptions(node))\n\t\t.filter((arg) => !WIDTH_OPTION.test(arg))\n\t\t.map((arg) => arg.trim())\n\t\t.filter(Boolean);\n\treturn [...(width ? [`width: ${width}`] : []), ...rest].join(', ');\n}\n\nexport function writeTypstImageWidth(node: Node, width: string): Node['attrs'] {\n\treturn { ...node.attrs, options: optionsWithWidth(node, width) || null, width: null, maxWidth: null, height: null };\n}\n\nexport function typstImageWidthPx(node: Node, maxWidth: number, em: number): number | undefined {\n\tconst width = /^(\\d*\\.?\\d+)(%|pt|mm|cm|in|em)$/.exec(typstImageWidth(node));\n\tif (!width) return undefined;\n\tconst unitScale: Record<string, number> = { '%': maxWidth / 100, pt: 96 / 72, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, em };\n\tconst pixels = Number(width[1]) * unitScale[width[2]];\n\treturn Number.isFinite(pixels) ? Math.max(1, pixels) : undefined;\n}\n\nexport function imageSave(node: Node, ctx: Ctx, core: TypstSaveCore): string {\n\tconst legacy = legacyWidth(node);\n\tconst optsStr = legacy ? optionsWithWidth(node, legacy) : imageOptions(node);"
+  },
+  {
+    id: "typst.image-width-dialect-import",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/languages/typst/visual/imageSettings.svelte.ts`,
+    search: "import { typstCropFormat } from './extensions/typstImageCrop';\n\ntype OverlayHost",
+    replace: "import { typstCropFormat } from './extensions/typstImageCrop';\nimport { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './plugins/image/imageSave';\n\ntype OverlayHost"
+  },
+  {
+    id: "typst.image-width-dialect-doc",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/languages/typst/visual/imageSettings.svelte.ts`,
+    search: "// handles are on, wysiwym-style: the drag's snapped pixel width becomes `width: N%` of the text\n// column in the serializer (the source's other options stay verbatim). The overlay mounts with",
+    replace: "// handles write a snapped percentage of the text column, as the width field does. The overlay mounts with"
+  },
+  {
+    id: "typst.image-width-dialect",
+    why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
+    file: `${APP}/lib/languages/typst/visual/imageSettings.svelte.ts`,
+    search: "\treturn { ...base, enableResize: true, updateOverlay: typUpdateOverlay, cropFormat: typstCropFormat };",
+    replace: "\treturn {\n\t\t...base,\n\t\tenableResize: true,\n\t\tupdateOverlay: typUpdateOverlay,\n\t\tcropFormat: typstCropFormat,\n\t\tsourceWidth: typstImageWidthPx,\n\t\twriteResizeWidth: (node, fraction) => writeTypstImageWidth(node, typstImagePercent(fraction))\n\t};"
+  },
+  {
     id: "typst.emphasis-word-check",
     why: "按完整 Unicode 字符判断强调标记两侧的字母或数字",
     file: `${APP}/lib/languages/typst/visual/serialize/typstInline.ts`,

@@ -41,7 +41,7 @@ function createMouseDownHandler(
 				const dy = (originY - ev.clientY) * (/top/i.test(direction) ? 1 : -1) * (doubleScale ? 2 : 1);
 				let widthUpdate = clamp(pluginSettings.minSize, Math.round(initialWidth + dx), maxWidth);
 				let heightUpdate = clamp(pluginSettings.minSize, Math.round(initialHeight + dy), pluginSettings.maxSize);
-				const resizeFunction = resizeFunctions[direction];
+				const resizeFunction = pluginSettings.writeResizeWidth ? setSize : resizeFunctions[direction];
 				if (resizeFunction === setSize) {
 					heightUpdate = Math.max(widthUpdate / aspectRatio, pluginSettings.minSize);
 					widthUpdate = heightUpdate * aspectRatio;
@@ -73,7 +73,7 @@ function createMouseDownHandler(
 				wrapper.classList.remove('active');
 				if (typeof getPos !== 'function') return;
 				const pos = getPos();
-				if (!pos) return;
+				if (pos === undefined) return;
 				const currentNode = view.state.doc.nodeAt(pos);
 				if (currentNode?.type.name !== 'image') {
 					return;
@@ -85,7 +85,7 @@ function createMouseDownHandler(
 				const snappedFrac = Math.min(1, Math.max(step, Math.round(rawFrac / step) * step));
 				const snappedWidth = Math.round(snappedFrac * maxWidth);
 				const factor = wrapper.clientWidth > 0 ? snappedWidth / wrapper.clientWidth : 1;
-				const attrs = {
+				const attrs = pluginSettings.writeResizeWidth?.(currentNode, snappedFrac) ?? {
 					...currentNode.attrs,
 					width: snappedWidth,
 					height: Math.round(wrapper.clientHeight * factor),
@@ -142,8 +142,9 @@ export function createResizeControls(
 	controlsRoot.className = ImagePluginClassName.IMAGE_RESIZE_BOX;
 	controlsRoot.style.height = `${height}px`;
 	controlsRoot.style.width = `${width}px`;
-	(Object.keys(ResizeDirection) as Array<keyof typeof ResizeDirection>).map((direction) =>
-		createResizeControl(controlsRoot, ResizeDirection[direction], getPos, node, view, image, setResizeActive, maxWidth, pluginSettings)
-	);
+	for (const direction of Object.values(ResizeDirection)) {
+		if (pluginSettings.writeResizeWidth && (direction === ResizeDirection.TOP || direction === ResizeDirection.BOTTOM)) continue;
+		createResizeControl(controlsRoot, direction, getPos, node, view, image, setResizeActive, maxWidth, pluginSettings);
+	}
 	return controlsWrapper;
 }

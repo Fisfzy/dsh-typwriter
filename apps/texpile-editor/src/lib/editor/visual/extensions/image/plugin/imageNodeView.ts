@@ -204,7 +204,7 @@ export function imageNodeView(pluginSettings: ImagePluginSettings) {
 			}
 
 			const pos = getPos();
-			if (!pos || (pluginSettings.enableResize && !dimensions)) {
+			if (pos === undefined || (pluginSettings.enableResize && !dimensions)) {
 				return;
 			}
 
@@ -224,9 +224,11 @@ export function imageNodeView(pluginSettings: ImagePluginSettings) {
 					dimensions.width,
 					dimensions.height,
 					pluginSettings,
-					updatedNode.attrs.width,
-					updatedNode.attrs.height,
-					updatedNode.attrs.maxWidth
+					pluginSettings.sourceWidth
+						? pluginSettings.sourceWidth(updatedNode, maxWidth, parseFloat(getComputedStyle(root).fontSize))
+						: updatedNode.attrs.width,
+					pluginSettings.sourceWidth ? undefined : updatedNode.attrs.height,
+					pluginSettings.sourceWidth ? undefined : updatedNode.attrs.maxWidth
 				);
 				image.style.height = `${finalDimensions.height}px`;
 				image.style.width = `${finalDimensions.width}px`;

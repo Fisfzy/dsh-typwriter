@@ -15,6 +15,8 @@ import { sliceToTypst } from '$lib/languages/typst/visual/clipboard';
 import { Slice, type Node } from 'prosemirror-model';
 import { EditorState as EditorState_pm } from 'prosemirror-state';
 import { CellSelection, mergeCells } from 'prosemirror-tables';
+import { createTypstImageSettings } from '$lib/languages/typst/visual/imageSettings.svelte';
+import { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/plugins/image/imageSave';
 
 /** the no-edit save: parse then serialize, nothing touched. */
 function roundtrip(src: string): string {
@@ -484,6 +486,26 @@ describe('escTypst', () => {
 });
 
 describe('image drag-resize (wysiwym)', () => {
+	it('renders source and typed widths and saves a drag back to the same option', () => {
+		const parsed = parseTypstFile('#image("a.png", width: 45%, alt: "plot, enlarged")\n');
+		const image = parsed.doc.child(0);
+		const settings = createTypstImageSettings();
+		const withAttrs = (attrs: Node['attrs']) => image.type.create(attrs, image.content, image.marks);
+
+		expect(settings.sourceWidth?.(image, 600, 16)).toBe(270);
+		const typed = withAttrs(writeTypstImageWidth(image, '20%'));
+		expect(settings.sourceWidth?.(typed, 600, 16)).toBe(120);
+		expect(settings.sourceWidth?.(typed, 500, 16)).toBe(100);
+
+		const dragged = withAttrs(settings.writeResizeWidth!(typed, 0.35));
+		expect(typstImageWidth(dragged)).toBe('35%');
+		expect(settings.sourceWidth?.(dragged, 600, 16)).toBe(210);
+		expect(serializeTypstFile(parsed, typSchema.nodes.doc.create(null, [dragged]))).toBe(
+			'#image("a.png", width: 35%, alt: "plot, enlarged")\n'
+		);
+		expect(settings.sourceWidth?.(withAttrs(writeTypstImageWidth(dragged, 'auto')), 600, 16)).toBeUndefined();
+	});
+
 	it('snapped pixel width serializes as a percent, replacing an existing width option', () => {
 		const doc = typstToProseMirror('#figure(image("a.png", width: 70%, fit: "cover"), caption: [Cap])\n').doc;
 		const img = doc.child(0);

@@ -7,6 +7,7 @@
 	import type { Node as PMNode } from 'prosemirror-model';
 	import type { Dialect } from '$lib/editor/visual/dialect';
 	import { sanitizeLabel } from '$lib/editor/visual/label';
+	import { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/plugins/image/imageSave';
 	import { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';
 	import { labelTaken } from '$lib/editor/visual/labelTaken';
 	import { announceLabelRenamed, repointRefs } from '$lib/editor/visual/repointRefs';
@@ -84,24 +85,11 @@
 		return DEFAULT_FIGURE_FRACTION;
 	}
 
-	// typst sizing: the `options` attr is the verbatim extra-args slice of image(...); this field
-	// edits ONLY its width: entry and re-emits everything else untouched. Comma-splitting is fine
-	// for the flat arg lists image() takes; a call complex enough to break it never became an
-	// image node in the first place.
-	const typstWidth = $derived.by(() => {
-		const w = String(node.attrs.options ?? '').match(/(?:^|,)\s*width:\s*([^,]+)/);
-		return w ? w[1].trim() : '';
-	});
+	const typstWidth = $derived(typstImageWidth(node));
 	function setTypstWidth(raw: string) {
 		const trimmed = raw.trim();
-		// a Typst length or 'auto'; anything else would be spliced into the call and break it
 		if (trimmed && !/^([0-9]*\.?[0-9]+(%|pt|mm|cm|in|em|fr)|auto)$/.test(trimmed)) return;
-		const rest = String(node.attrs.options ?? '')
-			.split(',')
-			.map((s) => s.trim())
-			.filter((s) => s && !/^width:/.test(s));
-		const next = [...(trimmed ? [`width: ${trimmed}`] : []), ...rest].join(', ');
-		updateAttrs({ options: next || null });
+		updateAttrs(writeTypstImageWidth(node, trimmed));
 	}
 
 	function imgEl(): HTMLImageElement | null {
