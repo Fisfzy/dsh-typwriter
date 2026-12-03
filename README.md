@@ -13,8 +13,21 @@
 ### ✍️ 论文级编辑面（继承自 [Texpile](https://github.com/texpile/texpile)）
 
 - **可视化编辑**：所写即所得的 Typst 正文，公式双击进入 MathLive 编辑，悬停查看公式标签
-- **实时预览**：tinymist 驱动的 PDF 预览，点击跳转、光标跟随
+- **实时预览**：tinymist 驱动的 PDF 预览，点击跳转、光标跟随；远页画布会释放、滚回时再画，超大文档按屏幕像素比渲染
 - **源码 / 可视化双模**，三栏布局，右缘活动栏一键切换 **PDF 审阅 / AGENT 对话 / 代码修改**
+
+### 🧩 表格、图片与公式
+
+- **表格可视化**：选中单元格即出现行列操作，插入/删除列时保持其余列宽比例；列宽、对齐可拖拽，`Tab` 在单元格间移动
+- **图片**：手输宽度与拖拽缩放走同一套宽度模型，插入失败会明确报错而不是静默
+- **公式**：输入 `$…$` 直接转成行内公式；复制含行内公式的选区时，源码与渲染两侧都保留
+- **计数**：中文、日文按字计词，不再把一串汉字算成一个词
+
+### 📤 导出
+
+- **保存 PDF**：PDF 工具栏「…」以及 **编辑 › 保存当前 PDF**（没有打开 PDF 时该项置灰）
+- **导出 PDF / PNG / SVG**：Typst 自己的导出对话框，路径由系统「另存为」选择；Windows 用 PowerShell 对话框，macOS 用 `osascript`，Linux 需要 Zenity 或 KDialog
+- **保存后自动出片**：显式保存 `.typ` 后按项目配置重建 PDF（`outputs.pdf` 优先，其次 `output/<main>.pdf`），自动保存不触发
 
 ### 🤖 AGENT 对话（接 DSH 本体）
 
@@ -47,7 +60,10 @@
 dsh plugin add dsh-typwriter
 ```
 
-> 需要 `typst` 与 `tinymist` 在 PATH 或插件的 `bin/` 目录（二进制不入 npm 包，见 [typst releases](https://github.com/typst/typst/releases) / [tinymist releases](https://github.com/Myriad-Dreamin/tinymist/releases)；验证版本 typst 0.15.1 / tinymist 0.15.12）。
+> npm 包里不带 `typst` / `tinymist` 二进制。首次使用时在 **偏好设置 → 工具链** 里点「安装」，
+> 插件会按平台下载官方版本（tinymist 0.15.12 / typst 0.15.1）并校验可运行；也仍然支持自己把
+> 它们放进 PATH 或 `plugin/dsh-typwriter/bin/`。手动下载见
+> [typst releases](https://github.com/typst/typst/releases) / [tinymist releases](https://github.com/Myriad-Dreamin/tinymist/releases)。
 
 ### 从源码构建
 
@@ -97,20 +113,12 @@ pnpm --filter texpile-editor check && pnpm --filter texpile-editor lint && pnpm 
 
 ## 已知限制
 
-- 无文件监视：外部改动需重开文件才可见
+- **宿主代码变更需要重启 DSH**：插件宿主（Node 侧）随 DSH 启动加载，只重开面板不会生效；面板顶部会在宿主落后于磁盘代码时提示
 - Electron 集成测试套件尚未适配本 fork（CI 中已停用，见 `.github/workflows/test.yml`）
 - macOS 应用图标未提供（随上游品牌素材一并移除）
+- Linux 的单文件导出对话框需要图形会话与 Zenity / KDialog；「在文件管理器中显示」需要 `xdg-open`
 
-## 与 Texpile 的关系
-
-Typwriter 是 [Texpile](https://github.com/texpile/texpile) 的 **AGPL-3.0 fork**，编辑面来自 Texpile；本 fork 贡献了宿主桥接、AGENT 面板、MCP 管理与布局增强。
-
-> 本项目与 Texpile 项目**无隶属、无背书关系**。"Texpile" 名称与标志为其商标；本 fork 使用**自己的名称与原创美术**。见 [`NOTICE`](NOTICE)。
-
-## 许可
-
-**AGPL-3.0** —— 见 [`LICENSE`](LICENSE)。作为 Texpile 的衍生作品，我们的修改同样适用该许可；若以网络服务形式运行修改版，AGPL §13 要求向用户提供对应源码。
-### 安装体积（slim 包）
+## 安装体积（slim 包）
 
 插件默认提供一个精简 app 包：只保留 Typst 工作台需要的编辑器/预览/AGENT 资源，去掉 Texpile
 完整版里可选的 Grammarly 类功能资产：
@@ -122,12 +130,22 @@ Typwriter 是 [Texpile](https://github.com/texpile/texpile) 的 **AGPL-3.0 fork*
 | `app/assets/harper_wasm_*.wasm`（Harper 英语语法检查） | 19 MB |
 | 启动页演示视频 | 1.4 MB |
 
-瘦身后 app 约 **23 MB / 644 个文件**（原 80.7 MB / 7548 个），Typst 编辑、编译、预览和 AGENT
-面板不受影响；LaTeX 补全退化为内置基础表，拼写/语法检查关闭。
+瘦身后 app 约 **23 MB / 640 个文件**（原约 81 MB / 7500 个），Typst 编辑、编译、预览和 AGENT
+面板不受影响；LaTeX 补全退化为内置基础表，拼写/语法检查关闭（这两个能力已在 1.7.7 起下线）。
 
 构建时在打包前执行：
 
 ```bash
 node plugin/dsh-typwriter/scripts/prune-app.mjs plugin/dsh-typwriter/app
 ```
+
+## 与 Texpile 的关系
+
+Typwriter 是 [Texpile](https://github.com/texpile/texpile) 的 **AGPL-3.0 fork**，编辑面来自 Texpile；本 fork 贡献了宿主桥接、AGENT 面板、MCP 管理与布局增强。
+
+> 本项目与 Texpile 项目**无隶属、无背书关系**。"Texpile" 名称与标志为其商标；本 fork 使用**自己的名称与原创美术**。见 [`NOTICE`](NOTICE)。
+
+## 许可
+
+**AGPL-3.0** —— 见 [`LICENSE`](LICENSE)。作为 Texpile 的衍生作品，我们的修改同样适用该许可；若以网络服务形式运行修改版，AGPL §13 要求向用户提供对应源码。
 

@@ -5,6 +5,18 @@ Release notes for Texpile Desktop. Add notes under `## [Unreleased]` as you work
 
 ## [Unreleased]
 
+Plugin (DSH `dsh-typwriter`, released as npm 1.7.8):
+
+- feat(visual): table controls — column width and alignment by dragging, a keyboard grid for inserting a table, row/column actions on the selected cell, and inserting or deleting a column keeps the other columns' widths (#53, #59)
+- feat(visual): one width model for images typed by hand and images dragged (#49); failed image inserts now say why (#48)
+- feat(visual): typing `$…$` becomes inline math (#51); copying a selection that contains inline math keeps both the source and the rendering (#46)
+- fix(visual): bibliography card titles follow the document language and the template's `set text(lang:)` (#47, #50); the outline resolves project-root includes (#52)
+- fix: Chinese and Japanese are counted per character instead of one word per run (#45); Unicode word edges around Typst emphasis (#40)
+- perf(typst-syntax): the tree is rebuilt per top-level node, so a keystroke re-parses only what changed (#43, #44)
+- perf(preview): canvases far from the viewport are released and redrawn when they return; huge documents render at the screen's pixel ratio; non-LaTeX files no longer re-parse the whole document per keystroke (#41, #42)
+- fix(host): Linux compatibility, Unicode export paths on Windows, a clear message for unsupported new-window actions, and table layout initialization kept out of the autosave (#54, #56, #57, #58)
+- docs: README now covers the table/image/formula surfaces, the built-in tinymist installer, and the restart-DSH rule for host changes.
+
 Plugin (DSH `dsh-typwriter`, released as npm 1.7.7):
 
 - feat: the PDF is rebuilt on an **explicit save** only — the autosave no longer triggers a compile, so typing does not re-run tinymist continuously.
