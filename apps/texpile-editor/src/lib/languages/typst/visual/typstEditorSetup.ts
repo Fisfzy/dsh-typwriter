@@ -1,6 +1,6 @@
 // plugin stack, autoformat rules, paste handling, and node views for the Typst visual editor;
 // TypstEditorView.svelte mounts it
-import { Plugin, type EditorState } from 'prosemirror-state';
+import { NodeSelection, Plugin, type EditorState } from 'prosemirror-state';
 import type { EditorProps, EditorView } from 'prosemirror-view';
 import { Fragment, Slice, type Node as PmNode } from 'prosemirror-model';
 import { typstToProseMirror } from './convert/converter';
@@ -144,27 +144,22 @@ function pasteTypstSource(view: EditorView, text: string): boolean {
 // 在公式里 Ctrl+C：MathLive 默认只复制它自己的文字，粘到别处就成了纯文本。
 // 捕获阶段拦截，复制整条公式的 Typst 源码 `$…$`；粘贴时 pasteTypstSource 会把它还原成公式节点。
 function inlineMathAt(state: EditorState): PmNode | null {
-	const { $from, from, to } = state.selection;
+	const { selection } = state;
+	if (selection instanceof NodeSelection) return selection.node.type.name === 'inline_math' ? selection.node : null;
+	const { $from } = selection;
 	for (let depth = $from.depth; depth >= 0; depth--) {
 		const node = $from.node(depth);
 		if (node.type.name === 'inline_math') return node;
 	}
+	// a selection reaching past the formula is the user's own range: ProseMirror copies all of it
+	if (!selection.empty) return null;
 	// 点进 MathLive 时选区常常停在节点边界（atom 没有内部光标），看两侧
 	if ($from.nodeAfter?.type.name === 'inline_math') return $from.nodeAfter;
 	if ($from.nodeBefore?.type.name === 'inline_math') return $from.nodeBefore;
-	let found: PmNode | null = null;
-	state.doc.nodesBetween(from, to, (node) => {
-		if (found) return false;
-		if (node.type.name === 'inline_math') {
-			found = node;
-			return false;
-		}
-		return undefined;
-	});
-	return found;
+	return null;
 }
 
-const inlineMathClipboardPlugin = new Plugin({
+export const inlineMathClipboardPlugin = new Plugin({
 	view(view) {
 		function mathNodeFromDom(element: Element | null): PmNode | null {
 			const span = element?.closest('.inline-math') ?? null;
