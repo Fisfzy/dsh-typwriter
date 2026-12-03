@@ -21,6 +21,83 @@ const APP = "apps/texpile-editor/src";
 
 /** @type {{id:string, why:string, file:string, search:string, replace:string}[]} */
 export const PATCHES = [
+  {
+    "id": "typst.word-toolbar-1",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/messages/de.json",
+    "search": "\t\"toolbar_redo_aria\": \"Wiederholen\",\n\t\"toolbar_bold_aria\": \"Fett\",\n\t\"toolbar_more_actions_aria\": \"Weitere Aktionen\",\n\t\"toolbar_underline_aria\": \"Unterstrichen\",\n\t\"toolbar_italic_aria\": \"Kursiv\",\n\t\"toolbar_insert_code_block_aria\": \"Codeblock einfügen\",",
+    "replace": "\t\"toolbar_redo_aria\": \"Wiederholen\",\n\t\"toolbar_bold_aria\": \"Fett\",\n\t\"toolbar_more_actions_aria\": \"Weitere Aktionen\",\n\t\"typ_toolbar_font\": \"Schriftart\",\n\t\"typ_toolbar_size\": \"Größe (pt)\",\n\t\"typ_toolbar_strike\": \"Durchgestrichen\",\n\t\"typ_toolbar_clear\": \"Textformatierung löschen\",\n\t\"typ_toolbar_left\": \"Linksbündig\",\n\t\"typ_toolbar_center\": \"Zentriert\",\n\t\"typ_toolbar_right\": \"Rechtsbündig\",\n\t\"toolbar_underline_aria\": \"Unterstrichen\",\n\t\"toolbar_italic_aria\": \"Kursiv\",\n\t\"toolbar_insert_code_block_aria\": \"Codeblock einfügen\","
+  },
+  {
+    "id": "typst.word-toolbar-2",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/messages/en.json",
+    "search": "\t\"toolbar_redo_aria\": \"Redo\",\n\t\"toolbar_bold_aria\": \"Bold\",\n\t\"toolbar_more_actions_aria\": \"More actions\",\n\t\"toolbar_underline_aria\": \"Underline\",\n\t\"toolbar_italic_aria\": \"Italic\",\n\t\"toolbar_insert_code_block_aria\": \"Insert code block\",",
+    "replace": "\t\"toolbar_redo_aria\": \"Redo\",\n\t\"toolbar_bold_aria\": \"Bold\",\n\t\"toolbar_more_actions_aria\": \"More actions\",\n\t\"typ_toolbar_font\": \"Font\",\n\t\"typ_toolbar_size\": \"Size (pt)\",\n\t\"typ_toolbar_strike\": \"Strikethrough\",\n\t\"typ_toolbar_clear\": \"Clear text formatting\",\n\t\"typ_toolbar_left\": \"Align left\",\n\t\"typ_toolbar_center\": \"Align center\",\n\t\"typ_toolbar_right\": \"Align right\",\n\t\"toolbar_underline_aria\": \"Underline\",\n\t\"toolbar_italic_aria\": \"Italic\",\n\t\"toolbar_insert_code_block_aria\": \"Insert code block\","
+  },
+  {
+    "id": "typst.word-toolbar-3",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/messages/pt-BR.json",
+    "search": "\t\"toolbar_redo_aria\": \"Refazer\",\n\t\"toolbar_bold_aria\": \"Negrito\",\n\t\"toolbar_more_actions_aria\": \"Mais ações\",\n\t\"toolbar_underline_aria\": \"Sublinhado\",\n\t\"toolbar_italic_aria\": \"Itálico\",\n\t\"toolbar_insert_code_block_aria\": \"Inserir bloco de código\",",
+    "replace": "\t\"toolbar_redo_aria\": \"Refazer\",\n\t\"toolbar_bold_aria\": \"Negrito\",\n\t\"toolbar_more_actions_aria\": \"Mais ações\",\n\t\"typ_toolbar_font\": \"Fonte\",\n\t\"typ_toolbar_size\": \"Tamanho (pt)\",\n\t\"typ_toolbar_strike\": \"Tachado\",\n\t\"typ_toolbar_clear\": \"Limpar formatação do texto\",\n\t\"typ_toolbar_left\": \"Alinhar à esquerda\",\n\t\"typ_toolbar_center\": \"Centralizar\",\n\t\"typ_toolbar_right\": \"Alinhar à direita\",\n\t\"toolbar_underline_aria\": \"Sublinhado\",\n\t\"toolbar_italic_aria\": \"Itálico\",\n\t\"toolbar_insert_code_block_aria\": \"Inserir bloco de código\","
+  },
+  {
+    "id": "typst.word-toolbar-4",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/messages/zh-Hans.json",
+    "search": "\t\"toolbar_redo_aria\": \"重做\",\n\t\"toolbar_bold_aria\": \"粗体\",\n\t\"toolbar_more_actions_aria\": \"更多操作\",\n\t\"toolbar_underline_aria\": \"下划线\",\n\t\"toolbar_italic_aria\": \"斜体\",\n\t\"toolbar_insert_code_block_aria\": \"插入代码块\",",
+    "replace": "\t\"toolbar_redo_aria\": \"重做\",\n\t\"toolbar_bold_aria\": \"粗体\",\n\t\"toolbar_more_actions_aria\": \"更多操作\",\n\t\"typ_toolbar_font\": \"字体\",\n\t\"typ_toolbar_size\": \"字号 (pt)\",\n\t\"typ_toolbar_strike\": \"删除线\",\n\t\"typ_toolbar_clear\": \"清除文字格式\",\n\t\"typ_toolbar_left\": \"左对齐\",\n\t\"typ_toolbar_center\": \"居中对齐\",\n\t\"typ_toolbar_right\": \"右对齐\",\n\t\"toolbar_underline_aria\": \"下划线\",\n\t\"toolbar_italic_aria\": \"斜体\",\n\t\"toolbar_insert_code_block_aria\": \"插入代码块\","
+  },
+  {
+    "id": "typst.word-toolbar-5",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/messages/zh-Hant.json",
+    "search": "\t\"toolbar_redo_aria\": \"重做\",\n\t\"toolbar_bold_aria\": \"粗體\",\n\t\"toolbar_more_actions_aria\": \"更多操作\",\n\t\"toolbar_underline_aria\": \"底線\",\n\t\"toolbar_italic_aria\": \"斜體\",\n\t\"toolbar_insert_code_block_aria\": \"插入程式碼區塊\",",
+    "replace": "\t\"toolbar_redo_aria\": \"重做\",\n\t\"toolbar_bold_aria\": \"粗體\",\n\t\"toolbar_more_actions_aria\": \"更多操作\",\n\t\"typ_toolbar_font\": \"字型\",\n\t\"typ_toolbar_size\": \"字號 (pt)\",\n\t\"typ_toolbar_strike\": \"刪除線\",\n\t\"typ_toolbar_clear\": \"清除文字格式\",\n\t\"typ_toolbar_left\": \"靠左對齊\",\n\t\"typ_toolbar_center\": \"置中對齊\",\n\t\"typ_toolbar_right\": \"靠右對齊\",\n\t\"toolbar_underline_aria\": \"底線\",\n\t\"toolbar_italic_aria\": \"斜體\",\n\t\"toolbar_insert_code_block_aria\": \"插入程式碼區塊\","
+  },
+  {
+    "id": "typst.word-toolbar-6",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/src/lib/languages/typst/visual/extensions/css/typstTextStyle.ts",
+    "search": "\tconst call = readTypstCall(`#text(${args})`);\n\tif (!call) return '';\n\tconst declarations: string[] = [];\n\tconst [first] = positionalArgs(call);\n\tconst size = namedArg(call, 'size') ?? first ?? null;\n\tconst sizeCss = size ? typstLengthCss(size.node, call.source) : null;",
+    "replace": "\tconst call = readTypstCall(`#text(${args})`);\n\tif (!call) return '';\n\tconst declarations: string[] = [];\n\tconst font = namedArg(call, 'font');\n\tif (font?.kind === 'Str') {\n\t\ttry {\n\t\t\tconst family: unknown = JSON.parse(font.value);\n\t\t\tif (typeof family === 'string') declarations.push(`font-family: ${JSON.stringify(family)}`);\n\t\t} catch {\n\t\t\t// Non-JSON Typst escapes stay source-only.\n\t\t}\n\t}\n\tconst [first] = positionalArgs(call);\n\tconst size = namedArg(call, 'size') ?? first ?? null;\n\tconst sizeCss = size ? typstLengthCss(size.node, call.source) : null;"
+  },
+  {
+    "id": "typst.word-toolbar-7",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/src/lib/languages/typst/visual/toolbar/TypstToolbar.svelte",
+    "search": "\t// hold, nothing more. Math goes through MathLive (the math nodes hold LaTeX, the serializer\n\t// round-trips it to typst); a focused mathfield swaps in the shared MathToolbar.\n\timport { tip } from '$lib/components/tooltip.svelte';\n\timport { Bold, Italic, Underline, Code, List, ListOrdered, Link as LinkIcon, Quote, Minus, BoxSelect } from '@lucide/svelte';\n\timport { selectParentNode, toggleMark } from 'prosemirror-commands';\n\timport { createWrapInListCommand } from 'prosemirror-flat-list';\n\timport type { EditorState, Transaction } from 'prosemirror-state';",
+    "replace": "\t// hold, nothing more. Math goes through MathLive (the math nodes hold LaTeX, the serializer\n\t// round-trips it to typst); a focused mathfield swaps in the shared MathToolbar.\n\timport { tip } from '$lib/components/tooltip.svelte';\n\timport {\n\t\tBold,\n\t\tItalic,\n\t\tUnderline,\n\t\tCode,\n\t\tList,\n\t\tListOrdered,\n\t\tLink as LinkIcon,\n\t\tQuote,\n\t\tMinus,\n\t\tBoxSelect,\n\t\tStrikethrough,\n\t\tAlignLeft,\n\t\tAlignCenter,\n\t\tAlignRight,\n\t\tRemoveFormatting\n\t} from '@lucide/svelte';\n\timport TextSettings from './TextSettings.svelte';\n\timport { activeAlignment, clearTextFormatting, setAlignment, strikeIsActive, toggleStrike } from './formatting';\n\timport { selectParentNode, toggleMark } from 'prosemirror-commands';\n\timport { createWrapInListCommand } from 'prosemirror-flat-list';\n\timport type { EditorState, Transaction } from 'prosemirror-state';"
+  },
+  {
+    "id": "typst.word-toolbar-8",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/src/lib/languages/typst/visual/toolbar/TypstToolbar.svelte",
+    "search": "\t}\n\t// keep the caret in the editor when the toolbar chrome itself is clicked\n\tfunction preventEditorFocusLoss(e: MouseEvent) {\n\t\te.preventDefault();\n\t}\n\n\tlet active = $state<{ strong?: boolean; em?: boolean; code?: boolean; link?: boolean; u?: boolean; sup?: boolean; sub?: boolean }>({});\n\tlet activeTextColor = $state<string | null>(null);\n\tlet activeHighlightColor = $state<string | null>(null);\n\t$effect(() => {",
+    "replace": "\t}\n\t// keep the caret in the editor when the toolbar chrome itself is clicked\n\tfunction preventEditorFocusLoss(e: MouseEvent) {\n\t\t// Native font/size fields need focus; ProseMirror keeps its selection while they are edited.\n\t\tif ((e.target as HTMLElement).closest('input, select')) return;\n\t\te.preventDefault();\n\t}\n\n\tlet active = $state<{ strong?: boolean; em?: boolean; code?: boolean; link?: boolean; u?: boolean; sup?: boolean; sub?: boolean }>({});\n\tconst strike = $derived(editorViewStore.current ? strikeIsActive(editorViewStore.current.state) : false);\n\tconst alignment = $derived(editorViewStore.current ? activeAlignment(editorViewStore.current.state) : '');\n\tlet activeTextColor = $state<string | null>(null);\n\tlet activeHighlightColor = $state<string | null>(null);\n\t$effect(() => {"
+  },
+  {
+    "id": "typst.word-toolbar-9",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/src/lib/languages/typst/visual/toolbar/TypstToolbar.svelte",
+    "search": "\n{#snippet iconButton(label: string, isActive: boolean, cmd: Cmd, IconComp: typeof Bold, iconClass = 'h-5 w-5')}\n\t<div class={`toolbarButton ${isActive ? 'preset-tonal-primary' : 'hover:preset-tonal'}`}>\n\t\t<button onclick={keepEditorFocus(cmd)} class=\"flex items-center p-1\" aria-label={label} use:tip={label}>\n\t\t\t<IconComp class={iconClass} />\n\t\t</button>\n\t</div>",
+    "replace": "\n{#snippet iconButton(label: string, isActive: boolean, cmd: Cmd, IconComp: typeof Bold, iconClass = 'h-5 w-5')}\n\t<div class={`toolbarButton ${isActive ? 'preset-tonal-primary' : 'hover:preset-tonal'}`}>\n\t\t<button onclick={keepEditorFocus(cmd)} class=\"flex items-center p-1\" aria-label={label} aria-pressed={isActive} use:tip={label}>\n\t\t\t<IconComp class={iconClass} />\n\t\t</button>\n\t</div>"
+  },
+  {
+    "id": "typst.word-toolbar-10",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/src/lib/languages/typst/visual/toolbar/TypstToolbar.svelte",
+    "search": "\t\t\t\t\t\t'h-5 w-5 translate-y-[1.5px]'\n\t\t\t\t\t)}\n\t\t\t\t{/snippet}\n\t\t\t\t{#snippet tb_supsub()}\n\t\t\t\t\t<div class=\"flex\">\n\t\t\t\t\t\t<SupSubDropdown",
+    "replace": "\t\t\t\t\t\t'h-5 w-5 translate-y-[1.5px]'\n\t\t\t\t\t)}\n\t\t\t\t{/snippet}\n\t\t\t\t{#snippet tb_textsettings()}<TextSettings />{/snippet}\n\t\t\t\t{#snippet tb_strike()}\n\t\t\t\t\t{@render iconButton(m.typ_toolbar_strike(), strike, toggleStrike, Strikethrough)}\n\t\t\t\t{/snippet}\n\t\t\t\t{#snippet tb_clear()}\n\t\t\t\t\t{@render iconButton(m.typ_toolbar_clear(), false, clearTextFormatting, RemoveFormatting)}\n\t\t\t\t{/snippet}\n\t\t\t\t{#snippet tb_alignment()}\n\t\t\t\t\t<div class=\"flex shrink-0 items-center gap-1\">\n\t\t\t\t\t\t{@render iconButton(m.typ_toolbar_left(), alignment === 'left', setAlignment('left'), AlignLeft)}\n\t\t\t\t\t\t{@render iconButton(m.typ_toolbar_center(), alignment === 'center', setAlignment('center'), AlignCenter)}\n\t\t\t\t\t\t{@render iconButton(m.typ_toolbar_right(), alignment === 'right', setAlignment('right'), AlignRight)}\n\t\t\t\t\t</div>\n\t\t\t\t{/snippet}\n\t\t\t\t{#snippet tb_supsub()}\n\t\t\t\t\t<div class=\"flex\">\n\t\t\t\t\t\t<SupSubDropdown"
+  },
+  {
+    "id": "typst.word-toolbar-11",
+    "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
+    "file": "apps/texpile-editor/src/lib/languages/typst/visual/toolbar/TypstToolbar.svelte",
+    "search": "\t\t\t\t\tmenuLabel={m.toolbar_more_actions_aria()}\n\t\t\t\t\titems={[\n\t\t\t\t\t\t{ id: 'heading', render: tb_heading },\n\t\t\t\t\t\t{ id: 'bold', render: tb_bold },\n\t\t\t\t\t\t{ id: 'italic', render: tb_italic },\n\t\t\t\t\t\t{ id: 'underline', render: tb_underline },\n\t\t\t\t\t\t{ id: 'supsub', render: tb_supsub },\n\t\t\t\t\t\t{ id: 'textcolor', render: tb_textcolor },\n\t\t\t\t\t\t{ id: 'highlight', render: tb_highlight },",
+    "replace": "\t\t\t\t\tmenuLabel={m.toolbar_more_actions_aria()}\n\t\t\t\t\titems={[\n\t\t\t\t\t\t{ id: 'heading', render: tb_heading },\n\t\t\t\t\t\t{ id: 'textsettings', render: tb_textsettings },\n\t\t\t\t\t\t{ id: 'bold', render: tb_bold },\n\t\t\t\t\t\t{ id: 'italic', render: tb_italic },\n\t\t\t\t\t\t{ id: 'underline', render: tb_underline },\n\t\t\t\t\t\t{ id: 'strike', render: tb_strike },\n\t\t\t\t\t\t{ id: 'clear', render: tb_clear },\n\t\t\t\t\t\t{ id: 'alignment', render: tb_alignment },\n\t\t\t\t\t\t{ id: 'supsub', render: tb_supsub },\n\t\t\t\t\t\t{ id: 'textcolor', render: tb_textcolor },\n\t\t\t\t\t\t{ id: 'highlight', render: tb_highlight },"
+  },
   // ---------- 品牌与语言 ----------
   {
     id: "brand.window-title",
