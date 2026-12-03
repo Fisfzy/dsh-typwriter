@@ -51,7 +51,7 @@ export const PATCHES = [
     id: "image.upload-error-message",
     why: "图片上传失败后清理当前占位并向用户显示原因",
     file: `${APP}/lib/editor/visual/extensions/image/imagepluginutils.ts`,
-    search: "export type ImageUploadReturn = { url: string; alt?: string };",
+    search: "export type ImageUploadReturn = { url: string; alt?: string };\n\nexport function startImageUploadFn(",
     replace: `export type ImageUploadReturn = { url: string; alt?: string };
 
 function reportUploadError(view: EditorView, id: object, error: unknown) {
@@ -60,14 +60,16 @@ function reportUploadError(view: EditorView, id: object, error: unknown) {
 	view.dispatch(view.state.tr.setMeta(imagePluginKey, removeMeta));
 	const reason = error instanceof Error ? error.message : String(error);
 	toaster.error({ title: m.image_save_failed({ reason }), duration: 6000 });
-}`
+}
+
+export function startImageUploadFn(`
   },
   {
     id: "image.upload-error-i18n",
     why: "复用图片保存失败的本地化提示",
     file: `${APP}/lib/editor/visual/extensions/image/imagepluginutils.ts`,
-    search: "import { generateLabel } from '$lib/editor/visual/label';",
-    replace: "import { m } from '$lib/paraglide/messages';\nimport { toaster } from '$lib/modals/toaster-svelte';\nimport { generateLabel } from '$lib/editor/visual/label';"
+    search: "import type { Schema } from 'prosemirror-model';\nimport { generateLabel } from '$lib/editor/visual/label';",
+    replace: "import type { Schema } from 'prosemirror-model';\nimport { m } from '$lib/paraglide/messages';\nimport { toaster } from '$lib/modals/toaster-svelte';\nimport { generateLabel } from '$lib/editor/visual/label';"
   },
   {
     id: "image.upload-error-callback",
@@ -98,22 +100,25 @@ function reportUploadError(view: EditorView, id: object, error: unknown) {
     why: "删除带标题的表格时同时移除表格和标题所在的包装节点",
     file: `${APP}/lib/editor/visual/extensions/table/wholeTableEdits.ts`,
     search: "import { Plugin, TextSelection } from 'prosemirror-state';",
-    replace: `import { Plugin, TextSelection, type Command } from 'prosemirror-state';
+    replace: `import { Plugin, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import { deleteTable, findTable } from 'prosemirror-tables';`
   },
   {
     id: "table.delete-wrapper-range",
     why: "右键删除与块删除对同一个表格对象生效",
     file: `${APP}/lib/editor/visual/extensions/table/wholeTableEdits.ts`,
-    search: "export const wholeTableEdits = new Plugin({",
-    replace: `export const deleteWholeTable: Command = (state, dispatch) => {
+    search: "return sel instanceof TextSelection ? acrossTables(view.state.doc, sel.from, sel.to) : null;\n}\n\nexport const wholeTableEdits = new Plugin({",
+    replace: `return sel instanceof TextSelection ? acrossTables(view.state.doc, sel.from, sel.to) : null;
+}
+
+export function deleteWholeTable(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
 \tconst table = findTable(state.selection.$anchor);
 \tif (!table) return false;
 \tconst $beforeTable = state.doc.resolve(table.pos);
 \tif ($beforeTable.parent.type.name !== 'table_wrapper') return deleteTable(state, dispatch);
 \tdispatch?.(state.tr.delete($beforeTable.before(), $beforeTable.after()).scrollIntoView());
 \treturn true;
-};
+}
 
 export const wholeTableEdits = new Plugin({`
   },
