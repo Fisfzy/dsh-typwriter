@@ -131,9 +131,10 @@ function sync(view: EditorView): boolean {
 		const { sized, bare } = sizedCounts(node);
 
 		// nothing to do: no source tracks to honour and no drag to finish
-		const tracks = sized === 0 ? parseTracks(node.attrs.colspec, cols) : null;
+		const tracks = parseTracks(node.attrs.colspec, cols);
 		const wantsOpen = sized === 0 && !!tracks && !tracks.every((t) => t.kind === 'auto');
-		const partlySized = sized > 0 && bare > 0;
+		const expectedAuto = tracks?.some((t) => t.kind === 'auto') && tracks.some((t) => t.kind !== 'auto');
+		const partlySized = sized > 0 && bare > 0 && !expectedAuto;
 		if (!wantsOpen && sized === 0) return false;
 
 		const dom = view.nodeDOM(pos);
@@ -148,17 +149,17 @@ function sync(view: EditorView): boolean {
 		// available - the pane was resized, or a column was added. Without this a table that once
 		// overflowed keeps its scrollbar forever, since nothing else revisits it. distribute() spends
 		// the total exactly, so the next pass finds a difference of zero and stops.
-		const wantsDrag = partlySized || overflowBy(m.widths, m.total) > 2;
+		const wantsDrag = partlySized || (!expectedAuto && overflowBy(m.widths, m.total) > 2);
 		if (!wantsOpen && !wantsDrag) return false;
 
-		if (wantsDrag) {
+		if (wantsOpen && tracks) {
+			applyWidths(view, node, pos, cols, distribute(tracks, m.total));
+		} else if (wantsDrag) {
 			// mid-drag: some columns sized, some not. Snap the whole set and spend the table's width.
 			const shares = toFrShares(m.widths);
 			if (!shares) return false;
 			const snapped: Track[] = shares.map((s) => (s == null ? { kind: 'auto' } : { kind: 'fr', value: s }));
 			applyWidths(view, node, pos, cols, distribute(snapped, m.total));
-		} else {
-			applyWidths(view, node, pos, cols, distribute(tracks!, m.total));
 		}
 		return false;
 	});

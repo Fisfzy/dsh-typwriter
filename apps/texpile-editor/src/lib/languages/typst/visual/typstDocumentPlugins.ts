@@ -14,6 +14,7 @@ import { quoteDocument } from './plugins/quote/document';
 import { rawDocument } from './plugins/raw/document';
 import { refDocument } from './plugins/ref/document';
 import { tableDocument } from './plugins/table/document';
+export { tableColumnSpec } from './plugins/table/save/tableSerializer';
 import { termDocument } from './plugins/term/document';
 import { textStyleDocument } from './plugins/textStyle/document';
 import { footnoteDocument } from './plugins/footnote/document';

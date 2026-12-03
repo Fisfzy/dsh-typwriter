@@ -1,6 +1,7 @@
 // #table(...) assembly: cells, column widths, and the colspec
 import { Fragment, type Node } from 'prosemirror-model';
 import {
+	columnSpecCount,
 	distribute,
 	hashedCode,
 	ownsLineEnd,
@@ -103,6 +104,11 @@ function columnsOf(node: Node, rows: TableRow[], cols: number): string {
 			? null
 			: toFrTracks(current);
 	return dragged ?? colspecFor(node.attrs.colspec, cols);
+}
+
+export function tableColumnSpec(node: Node): string {
+	const rows = tableRows(node);
+	return columnsOf(node, rows, gridWidth(rows));
 }
 
 // verbatim align:, under the same staleness rule as colspec - a per-column list that no
@@ -250,15 +256,5 @@ function columnWidths(rows: { cells: Node[] }[], cols: number): (number | null)[
  */
 function colspecFor(colspec: unknown, cols: number): string {
 	const spec = typeof colspec === 'string' ? colspec.trim() : '';
-	if (/^\d+$/.test(spec) && Number(spec) === cols) return spec;
-	if (spec.startsWith('(') && spec.endsWith(')') && !/[()]/.test(spec.slice(1, -1))) {
-		if (
-			spec
-				.slice(1, -1)
-				.split(',')
-				.filter((s) => s.trim()).length === cols
-		)
-			return spec;
-	}
-	return String(cols);
+	return columnSpecCount(spec) === cols ? spec : String(cols);
 }

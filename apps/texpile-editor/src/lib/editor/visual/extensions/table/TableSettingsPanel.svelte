@@ -4,6 +4,8 @@
 	import { ChevronDown, Info, AlignLeft, AlignCenter, AlignRight, WrapText, StretchHorizontal } from '@lucide/svelte';
 	import type { Node } from 'prosemirror-model';
 	import TableAdvancedSection from './TableAdvancedSection.svelte';
+	import type { EditorView } from 'prosemirror-view';
+	import TypstTableColumns from '$lib/languages/typst/visual/toolbar/TypstTableColumns.svelte';
 	import { templateFeaturesStore } from '$lib/stores/editorStore';
 	import { parseColspec, generateColspec, type ColspecColumn } from '$lib/languages/latex/parser/colspec';
 	import { columnTypeWorksIn } from '$lib/languages/latex/knowledge/registries/columnTypes';
@@ -23,6 +25,7 @@
 		colspec: string;
 		tableEnv: string;
 		setColspec: (spec: string) => void;
+		typstTable?: { view: EditorView; getPos: () => number | null };
 	};
 
 	let {
@@ -37,7 +40,8 @@
 		setBottomRule,
 		colspec,
 		tableEnv,
-		setColspec
+		setColspec,
+		typstTable
 	}: Props = $props();
 
 	const ALIGN_ICONS = [
@@ -62,6 +66,7 @@
 	// ruled. Guessing an unruled one here left the border toggle reading off for every new table
 	const effectiveColspec = $derived(colspec && colspec.trim() ? colspec : columnCount > 0 ? `|${'c|'.repeat(columnCount)}` : '');
 	const colModel = $derived(parseColspec(effectiveColspec));
+	const table = $derived(node.children.find((child) => child.type.spec.tableRole === 'table'));
 	const verticalLines = $derived(!!colModel && colModel.rules.length > 1 && colModel.rules.every(Boolean));
 
 	// every column with a width (p, m, b) reads as the paragraph icon
@@ -115,7 +120,12 @@
 </script>
 
 <div class="settings-content">
-	{#if dialect === 'latex' && colModel && colModel.columns.length > 0}
+	{#if dialect === 'typst' && table && typstTable}
+		<div class="settings-row">
+			<TypstTableColumns node={table} view={typstTable.view} getPos={typstTable.getPos} />
+			<hr class="border-surface-200-800 mt-3" />
+		</div>
+	{:else if dialect === 'latex' && colModel && colModel.columns.length > 0}
 		<div class="settings-row">
 			<div class="text-muted mb-1.5 text-xs font-semibold">{m.tablewrap_columns_heading()}</div>
 			{#each colModel.columns as col, i (i)}
