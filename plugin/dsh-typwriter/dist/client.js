@@ -17,13 +17,178 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/client/index.js
+// plugin/dsh-typwriter/src/client/index.js
 var index_exports = {};
 __export(index_exports, {
   apply: () => apply,
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
+
+// plugin/dsh-typwriter/src/client/residentFrame.js
+var UNFREEZE_SETTLE_MS = 120;
+function measureAnchor(anchors) {
+  for (const anchor of anchors) {
+    const r = anchor.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return r;
+  }
+  return null;
+}
+function mountAfterRoot(node, anchor, doc) {
+  let top = anchor;
+  while (top.parentElement && top.parentElement !== doc.body) top = top.parentElement;
+  if (top.parentElement === doc.body) top.after(node);
+  else doc.body.appendChild(node);
+}
+function createResidentFrame({ src, title = "Typwriter", anchor, win = window, doc = document }) {
+  const clip = doc.createElement("div");
+  clip.style.cssText = "position:fixed;overflow:hidden;border:0;margin:0;padding:0;background:transparent;display:none;";
+  const frame = doc.createElement("iframe");
+  frame.src = src;
+  frame.title = title;
+  frame.setAttribute("allow", "clipboard-read; clipboard-write");
+  frame.style.cssText = "display:block;width:100%;height:100%;border:0;margin:0;background:transparent;";
+  clip.appendChild(frame);
+  mountAfterRoot(clip, anchor, doc);
+  const state = {
+    clip,
+    frame,
+    /** @type {Set<HTMLElement>} */
+    anchors: /* @__PURE__ */ new Set(),
+    raf: 0,
+    /** @type {ResizeObserver | null} */
+    observer: null,
+    visible: false,
+    lastWidth: 0,
+    lastHeight: 0,
+    frozen: false,
+    pointerDown: false,
+    unfreezeTimer: 0
+  };
+  function clearUnfreezeTimer() {
+    if (state.unfreezeTimer) {
+      win.clearTimeout(state.unfreezeTimer);
+      state.unfreezeTimer = 0;
+    }
+  }
+  function unfreeze() {
+    clearUnfreezeTimer();
+    if (!state.frozen) return;
+    state.frozen = false;
+    state.frame.style.width = "100%";
+    state.frame.style.height = "100%";
+    const rect = measureAnchor(state.anchors);
+    if (rect) {
+      state.lastWidth = rect.width;
+      state.lastHeight = rect.height;
+    }
+  }
+  function scheduleUnfreeze() {
+    clearUnfreezeTimer();
+    if (state.pointerDown) return;
+    state.unfreezeTimer = win.setTimeout(unfreeze, UNFREEZE_SETTLE_MS);
+  }
+  function freezeToLastSize() {
+    if (state.frozen || state.lastWidth <= 0 || state.lastHeight <= 0) return;
+    state.frozen = true;
+    state.frame.style.width = `${state.lastWidth}px`;
+    state.frame.style.height = `${state.lastHeight}px`;
+  }
+  function syncNow() {
+    const rect = measureAnchor(state.anchors);
+    if (!rect) {
+      clearUnfreezeTimer();
+      if (state.frozen) {
+        state.frozen = false;
+        state.frame.style.width = "100%";
+        state.frame.style.height = "100%";
+      }
+      if (state.visible) {
+        state.visible = false;
+        state.clip.style.display = "none";
+        try {
+          state.frame.contentWindow?.postMessage({ type: "typwriter:host-hidden" }, win.location.origin);
+        } catch {
+        }
+      }
+      return;
+    }
+    const wasVisible = state.visible;
+    if (!wasVisible) {
+      state.visible = true;
+      state.clip.style.display = "block";
+      state.lastWidth = rect.width;
+      state.lastHeight = rect.height;
+    }
+    state.clip.style.left = `${rect.left}px`;
+    state.clip.style.top = `${rect.top}px`;
+    state.clip.style.width = `${rect.width}px`;
+    state.clip.style.height = `${rect.height}px`;
+    if (!wasVisible) return;
+    const resized = Math.abs(rect.width - state.lastWidth) >= 1 || Math.abs(rect.height - state.lastHeight) >= 1;
+    if (resized) {
+      freezeToLastSize();
+      scheduleUnfreeze();
+    }
+  }
+  function scheduleSync() {
+    if (state.raf) return;
+    state.raf = win.requestAnimationFrame(() => {
+      state.raf = 0;
+      syncNow();
+    });
+  }
+  function onPointerDown(ev) {
+    if (ev && typeof ev.button === "number" && ev.button !== 0) return;
+    state.pointerDown = true;
+    clearUnfreezeTimer();
+    state.clip.style.pointerEvents = "none";
+  }
+  function onPointerEnd() {
+    if (!state.pointerDown && !state.clip.style.pointerEvents) return;
+    state.pointerDown = false;
+    state.clip.style.pointerEvents = "";
+    if (state.frozen) unfreeze();
+  }
+  if (typeof win.ResizeObserver === "function") {
+    state.observer = new win.ResizeObserver(syncNow);
+  }
+  win.addEventListener("resize", scheduleSync);
+  win.addEventListener("pointerdown", onPointerDown, true);
+  win.addEventListener("mousedown", onPointerDown, true);
+  win.addEventListener("pointerup", onPointerEnd, true);
+  win.addEventListener("mouseup", onPointerEnd, true);
+  win.addEventListener("pointercancel", onPointerEnd, true);
+  win.addEventListener("blur", onPointerEnd);
+  win.addEventListener("dragstart", onPointerEnd, true);
+  function attach2(el) {
+    state.anchors.add(el);
+    state.observer?.observe(el);
+    scheduleSync();
+    return () => {
+      state.observer?.unobserve(el);
+      state.anchors.delete(el);
+      scheduleSync();
+    };
+  }
+  function destroy() {
+    clearUnfreezeTimer();
+    if (state.raf) win.cancelAnimationFrame(state.raf);
+    state.observer?.disconnect();
+    win.removeEventListener("resize", scheduleSync);
+    win.removeEventListener("pointerdown", onPointerDown, true);
+    win.removeEventListener("mousedown", onPointerDown, true);
+    win.removeEventListener("pointerup", onPointerEnd, true);
+    win.removeEventListener("mouseup", onPointerEnd, true);
+    win.removeEventListener("pointercancel", onPointerEnd, true);
+    win.removeEventListener("blur", onPointerEnd);
+    win.removeEventListener("dragstart", onPointerEnd, true);
+    state.clip.remove();
+  }
+  return { state, attach: attach2, syncNow, scheduleSync, destroy };
+}
+
+// plugin/dsh-typwriter/src/client/index.js
 var React = require("react");
 var KEY = "typwriter";
 var SRC = "/typwriter/#/workspace";
@@ -36,66 +201,13 @@ function keepAlive() {
   }
 }
 var resident = null;
-function scheduleSync() {
-  const state = resident;
-  if (!state || state.raf) return;
-  state.raf = requestAnimationFrame(() => {
-    state.raf = 0;
-    const { frame } = state;
-    let rect = null;
-    for (const anchor of state.anchors) {
-      const r = anchor.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        rect = r;
-        break;
-      }
-    }
-    if (!rect) {
-      if (frame.style.display !== "none") {
-        frame.style.display = "none";
-        try {
-          frame.contentWindow?.postMessage({ type: "typwriter:host-hidden" }, location.origin);
-        } catch {
-        }
-      }
-      return;
-    }
-    frame.style.display = "block";
-    frame.style.left = `${rect.left}px`;
-    frame.style.top = `${rect.top}px`;
-    frame.style.width = `${rect.width}px`;
-    frame.style.height = `${rect.height}px`;
-  });
-}
-function mountFrame(frame, anchor) {
-  let top = anchor;
-  while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
-  if (top.parentElement === document.body) top.after(frame);
-  else document.body.appendChild(frame);
-}
 function getResident(anchor) {
   if (resident) return resident;
-  const frame = document.createElement("iframe");
-  frame.src = SRC;
-  frame.title = "Typwriter";
-  frame.setAttribute("allow", "clipboard-read; clipboard-write");
-  frame.style.cssText = "position:fixed;border:0;margin:0;background:transparent;display:none;";
-  mountFrame(frame, anchor);
-  resident = { frame, anchors: /* @__PURE__ */ new Set(), raf: 0, observer: null };
-  if (typeof ResizeObserver !== "undefined") resident.observer = new ResizeObserver(scheduleSync);
-  window.addEventListener("resize", scheduleSync);
+  resident = createResidentFrame({ src: SRC, title: "Typwriter", anchor });
   return resident;
 }
 function attach(anchor) {
-  const state = getResident(anchor);
-  state.anchors.add(anchor);
-  state.observer?.observe(anchor);
-  scheduleSync();
-  return () => {
-    state.observer?.unobserve(anchor);
-    state.anchors.delete(anchor);
-    scheduleSync();
-  };
+  return getResident(anchor).attach(anchor);
 }
 function Icon({ size }) {
   const s = size || 18;

@@ -243,7 +243,7 @@
 	     toolbar while the header (Compile) stays above it. the wrapper is display:contents so
 	     editor/splitter/preview place themselves on main's grid -->
 	<div class="contents">
-		<EditorGroups live={livePane} host={actions.groupHost} />
+		<EditorGroups live={livePane} host={actions.groupHost} paneDragging={layout.paneDragging} />
 		{#if !fileMode.current && layout.pdfPaneOpen && !layout.pdfPopout}
 			<PreviewPane
 				width={layout.pdfPaneWidth}

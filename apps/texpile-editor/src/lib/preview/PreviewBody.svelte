@@ -190,6 +190,7 @@
 				{onPageClick}
 				placement={docked ? 'pane' : 'window'}
 				{controls}
+				{paneDragging}
 			/>
 		{:else if body === 'waiting'}
 			<div class="text-muted flex h-full items-center justify-center p-6 text-center text-sm">
@@ -247,6 +248,7 @@
 				{onPageClick}
 				placement={docked ? 'pane' : 'window'}
 				{controls}
+				{paneDragging}
 			/>
 		{/if}
 	</div>

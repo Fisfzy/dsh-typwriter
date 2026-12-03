@@ -30,7 +30,7 @@
 	import { rebreakResizedEditors } from '$lib/editor/visual/linebreak/lineBreakPlugin';
 	import { m } from '$lib/paraglide/messages';
 
-	type Props = { live: EditorPaneProps; host: Omit<GroupHost, 'capture'> };
+	type Props = { live: EditorPaneProps; host: Omit<GroupHost, 'capture'>; paneDragging?: boolean };
 	const props: Props = $props();
 
 	$effect(() => editorGroups.attach({ ...props.host, capture: () => ({ ...props.live }) }));
@@ -183,6 +183,19 @@
 		untrack(rebreakResizedEditors);
 	});
 	let scroller = $state<HTMLElement>();
+	// Hold the editor scroller at its pre-drag pixel width while a workspace splitter is dragged so
+	// ProseMirror/CodeMirror and their ResizeObservers do not reflow on every frame; release once on drop.
+	let frozenWidth = $state<number | null>(null);
+	$effect(() => {
+		if (props.paneDragging) {
+			if (frozenWidth === null && scroller) {
+				const w = Math.round(scroller.getBoundingClientRect().width);
+				if (w > 0) frozenWidth = w;
+			}
+		} else {
+			frozenWidth = null;
+		}
+	});
 	function revealFocused(): void {
 		const el = cells.get(editorGroups.focusedId);
 		if (!scroller || !el) return;
@@ -282,7 +295,7 @@
 	});
 </script>
 
-<div class="flex min-h-0 min-w-0 flex-col" style="grid-column: 1; grid-row: 2">
+<div class="flex min-h-0 min-w-0 flex-col" class:overflow-hidden={frozenWidth !== null} style="grid-column: 1; grid-row: 2">
 	{#if editorGroups.allClosed}
 		<!-- 全部文档关闭：编辑器列收为一窄条欢迎占位（拖文件进来即可打开），右侧面板占满剩余空间 -->
 		<div
@@ -304,6 +317,8 @@
 	{:else}
 		<div
 			class="min-h-0 min-w-0 flex-1 overflow-auto"
+			class:pointer-events-none={frozenWidth !== null}
+			style={frozenWidth !== null ? `width: ${frozenWidth}px` : undefined}
 			bind:this={scroller}
 			bind:contentRect={content}
 			bind:offsetHeight={outerHeight}
