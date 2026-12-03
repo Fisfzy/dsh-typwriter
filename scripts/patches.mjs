@@ -133,7 +133,8 @@ export const wholeTableEdits = new Plugin({`
     replace: `\tmergeCells,
 \tsplitCell
 } from 'prosemirror-tables';
-import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTableEdits';`
+import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTableEdits';
+import { typstColumnCommands } from '$lib/languages/typst/visual/table/tableStructure';`
   },
   {
     id: "table.delete-wrapper-menu-action",
@@ -142,6 +143,20 @@ import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTable
     search: "deleteTable(state, dispatch);",
     replace: "deleteWholeTable(state, dispatch);"
   },
+  {
+    id: "typst.table-menu-column-commands",
+    why: "Typst 右键列操作保留原有列宽",
+    file: `${APP}/lib/editor/visual/contextMenu/contextMenuItems.ts`,
+    search: "const cellMerging = dialect !== 'markdown';\n\treturn [",
+    replace: "const cellMerging = dialect !== 'markdown';\n\tconst columnCommands = dialect === 'typst' ? typstColumnCommands : { addColumnBefore, addColumnAfter, deleteColumn };\n\treturn ["
+  },
+  ...["addColumnBefore", "addColumnAfter", "deleteColumn"].map((command) => ({
+    id: `typst.table-menu-${command}`,
+    why: "按文档方言执行列操作",
+    file: `${APP}/lib/editor/visual/contextMenu/contextMenuItems.ts`,
+    search: `\t\t\t\t${command}(state, dispatch);`,
+    replace: `\t\t\t\tcolumnCommands.${command}(state, dispatch);`
+  })),
 
   // ---------- 代理（DSH） ----------
   {

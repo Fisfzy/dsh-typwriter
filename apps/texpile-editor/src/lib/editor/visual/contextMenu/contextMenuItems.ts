@@ -12,6 +12,7 @@ import {
 	splitCell
 } from 'prosemirror-tables';
 import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTableEdits';
+import { typstColumnCommands } from '$lib/languages/typst/visual/table/tableStructure';
 import { Copy, Clipboard, Plus, Trash2, Combine, SplitSquareHorizontal } from '@lucide/svelte';
 import { editorViewStore } from '$lib/stores/editorStore';
 import { toaster } from '$lib/modals/toaster-svelte';
@@ -88,6 +89,7 @@ export function buildMenuItems() {
 export function buildTableMenuItems(deps: TableMenuDeps): ContextMenuEntry[] {
 	const { dialect } = deps;
 	const cellMerging = dialect !== 'markdown';
+	const columnCommands = dialect === 'typst' ? typstColumnCommands : { addColumnBefore, addColumnAfter, deleteColumn };
 	return [
 		{
 			type: 'item',
@@ -97,7 +99,7 @@ export function buildTableMenuItems(deps: TableMenuDeps): ContextMenuEntry[] {
 			action: () => {
 				const view = editorView()!;
 				const { state, dispatch } = view;
-				addColumnBefore(state, dispatch);
+				columnCommands.addColumnBefore(state, dispatch);
 			}
 		},
 		{
@@ -108,7 +110,7 @@ export function buildTableMenuItems(deps: TableMenuDeps): ContextMenuEntry[] {
 			action: () => {
 				const view = editorView()!;
 				const { state, dispatch } = view;
-				addColumnAfter(state, dispatch);
+				columnCommands.addColumnAfter(state, dispatch);
 			}
 		},
 		{ type: 'separator', showFor: ['cell', 'column'] },
@@ -168,7 +170,7 @@ export function buildTableMenuItems(deps: TableMenuDeps): ContextMenuEntry[] {
 			action: () => {
 				const view = editorView()!;
 				const { state, dispatch } = view;
-				deleteColumn(state, dispatch);
+				columnCommands.deleteColumn(state, dispatch);
 			}
 		},
 		{
