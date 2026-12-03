@@ -65,6 +65,7 @@ import { latexCropFormat } from '$lib/editor/visual/extensions/image/crop/latexC
 import { createWordCountPlugin } from '$lib/editor/visual/extensions/wordcount/wordCountPlugin';
 import { latexProse } from '$lib/workspace/wordCount/proseWords';
 import { emDashRule, enDashRule, emDashUpgradeRule } from '$lib/editor/visual/extensions/inputrules/dashRules';
+import { inlineMathRule } from '$lib/editor/visual/extensions/inputrules/inlineMathRule';
 import { RawFigureView } from '$lib/editor/visual/extensions/raw-latex/rawFigureView';
 import { IeeeAuthorView } from '$lib/languages/latex/visual/extensions/template-specific/ieeeAuthorView';
 import { InlinePlaceholderView } from '$lib/editor/visual/extensions/raw-latex/inlinePlaceholderView';
@@ -168,6 +169,7 @@ export function latexEditorPlugins(setup: LatexEditorSetup): Plugin[] {
 		inputRules({
 			rules: [
 				...listInputRules.map(listRuleWithoutIndent),
+				inlineMathRule,
 				...smartQuotes,
 				emDashRule,
 				enDashRule,
