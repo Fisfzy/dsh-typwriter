@@ -52,14 +52,13 @@ export class TypstBibliographyView implements NodeView {
 	dom: HTMLElement;
 	private view: EditorView;
 	private getPos: () => number;
-	private selected = $state(false);
-	private node = $state.raw<Node>();
+	private props = $state({ selected: false, text: '' });
 	private component: Record<string, unknown> | null = null;
 
 	constructor(node: Node, view: EditorView, getPos: () => number, docPath: () => string | null) {
 		this.view = view;
 		this.getPos = getPos;
-		this.node = node;
+		this.props.text = node.textContent;
 
 		const el = document.createElement('div');
 		el.className = 'latex-bibliography';
@@ -72,20 +71,19 @@ export class TypstBibliographyView implements NodeView {
 			if (pos != null) this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, pos)));
 		});
 		this.dom = el;
-		const card = this;
+		const { props } = this;
 		this.component = mount(BibliographyView, {
 			target: el,
 			props: {
 				get heading() {
-					const text = card.node?.textContent ?? '';
 					const templates = typstTemplateLanguagesNow.current;
 					const root = workspaceRoot.current;
 					const path = docPath();
 					const inFile = templates && root && path && relativeInside(root, path) === templates.path ? templates : undefined;
-					return typBibHeading(text, documentLanguage(card.view.state.doc, inFile));
+					return typBibHeading(props.text, documentLanguage(view.state.doc, inFile));
 				},
 				get selected() {
-					return card.selected;
+					return props.selected;
 				}
 			}
 		});
@@ -93,14 +91,14 @@ export class TypstBibliographyView implements NodeView {
 
 	update(node: Node): boolean {
 		if (!isTypstBibliography(node.textContent)) return false;
-		this.node = node;
+		this.props.text = node.textContent;
 		return true;
 	}
 	selectNode() {
-		this.selected = true;
+		this.props.selected = true;
 	}
 	deselectNode() {
-		this.selected = false;
+		this.props.selected = false;
 	}
 	stopEvent() {
 		return false;

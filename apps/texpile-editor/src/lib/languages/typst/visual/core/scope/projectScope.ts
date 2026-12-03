@@ -28,7 +28,9 @@ export async function projectTexts(source: string, project: ProjectFiles): Promi
 }
 
 export function projectTemplateLanguages(source: string, templates: string[], project: ProjectFiles, texts: Map<string, string | null>) {
-	const read = (path: string) => texts.get(path) ?? null;
+	function read(path: string): string | null {
+		return texts.get(path) ?? null;
+	}
 	function language(text: string, path: string, names: string[]) {
 		return names.length ? templateLanguage(names, typstFileScope(text, loadedPackage, path, read)) : undefined;
 	}
