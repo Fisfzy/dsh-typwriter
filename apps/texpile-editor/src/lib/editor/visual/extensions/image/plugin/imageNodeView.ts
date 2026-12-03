@@ -274,10 +274,12 @@ export function imageNodeView(pluginSettings: ImagePluginSettings) {
 			};
 			endCrop = startPaperCrop(target, () => (endCrop = undefined));
 		});
+		let destroyed = false;
 		let unsubscribeResizeObserver: (() => void) | undefined;
 		(async () => {
 			const { newSrc, appliedClass } = getSrc(image, pluginSettings, node, root, view);
 			finalSrc = await newSrc;
+			if (destroyed) return;
 			if (appliedClass) {
 				image.className = image.className
 					.split(' ')
@@ -285,6 +287,7 @@ export function imageNodeView(pluginSettings: ImagePluginSettings) {
 					.join(' ');
 			}
 			await show(finalSrc);
+			if (destroyed) return;
 			const parent = root.parentElement;
 			if (!parent || !pluginSettings.enableResize) return;
 			unsubscribeResizeObserver = pluginSettings.resizeCallback(parent, updateDom);
@@ -342,8 +345,13 @@ export function imageNodeView(pluginSettings: ImagePluginSettings) {
 			},
 			ignoreMutation: () => true,
 			destroy: () => {
+				destroyed = true;
 				endCrop?.();
 				unsubscribeResizeObserver?.();
+				resizeControls?.remove();
+				resizeControls = undefined;
+				image.removeEventListener('error', showNotFound);
+				if (overlay) pluginSettings.destroyOverlay?.(overlay);
 				offOperations();
 				offChanges();
 				window.removeEventListener(FILES_ARRIVED, onFilesArrived);

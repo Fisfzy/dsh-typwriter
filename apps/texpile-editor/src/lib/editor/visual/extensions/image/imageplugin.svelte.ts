@@ -4,7 +4,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import type { ImagePluginAction, ImagePluginSettings } from './types';
 import { imagePluginKey } from './imagepluginutils';
-import { mount } from 'svelte';
+import { mount, unmount } from 'svelte';
 import ImageOverlay from './ImageOverlay.svelte';
 import { joinPath, relativeInside, pathOfPickedFile } from '$lib/workspace/fileSystem';
 import { fileService } from '$lib/files/service/fileService';
@@ -26,6 +26,7 @@ export function defaultCreateOverlay() {
 // stashed on the overlay element so update calls can find the mounted component's props
 // without a separate WeakMap registry
 type OverlayHost = {
+	__svelteComponent?: Record<string, unknown>;
 	__svelteComponentProps?: { node: PMNode; view: EditorView; getPos: () => number | undefined };
 } & HTMLElement;
 
@@ -45,7 +46,7 @@ export function defaultUpdateOverlay(overlay: Node, getPos: () => number | undef
 				getPos
 			});
 
-			mount(ImageOverlay, {
+			overlayHost.__svelteComponent = mount(ImageOverlay, {
 				target: overlay,
 				props: componentProps
 			});
@@ -53,6 +54,16 @@ export function defaultUpdateOverlay(overlay: Node, getPos: () => number | undef
 			overlayHost.__svelteComponentProps = componentProps;
 		}
 	}
+}
+
+export function defaultDestroyOverlay(overlay: Node) {
+	if (!(overlay instanceof HTMLElement)) return;
+	const overlayHost = overlay as OverlayHost;
+	if (overlayHost.__svelteComponent) {
+		void unmount(overlayHost.__svelteComponent);
+		overlayHost.__svelteComponent = undefined;
+	}
+	overlayHost.__svelteComponentProps = undefined;
 }
 
 export function defaultResizeCallback(el: Element, updateCallback: () => void) {
@@ -108,6 +119,7 @@ const sharedImageSettings = {
 	extraAttributes: defaultExtraAttributes,
 	createOverlay: defaultCreateOverlay,
 	updateOverlay: defaultUpdateOverlay,
+	destroyOverlay: defaultDestroyOverlay,
 	defaultTitle: 'Image title',
 	defaultAlt: 'Image',
 	enableResize: true,
