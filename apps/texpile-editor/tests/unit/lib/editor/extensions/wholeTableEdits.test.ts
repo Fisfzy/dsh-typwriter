@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
-import { wholeTableEdits } from '$lib/editor/visual/extensions/table/wholeTableEdits';
+import { deleteWholeTable, wholeTableEdits } from '$lib/editor/visual/extensions/table/wholeTableEdits';
+import { history, undo } from 'prosemirror-history';
 import { parseLatexFile } from '$lib/workspace/latexRoundtrip';
 import { parseTypstFile } from '$lib/languages/typst/visual/roundtrip';
 
@@ -48,6 +49,22 @@ const tables = (doc: PMNode) => {
 	doc.descendants((node) => void (node.type.spec.tableRole === 'table' && n++));
 	return n;
 };
+
+describe('the table deletion command', () => {
+	it.each([
+		['captioned', FIGURE],
+		['plain', 'Before.\n\n#table(columns: 2, [Run], [Time], [A], [1.2])\n\nAfter.']
+	])('removes the whole %s table in one undoable step', (_kind, source) => {
+		const { doc } = parseTypstFile(source);
+		let state = EditorState.create({ doc, plugins: [history()], selection: TextSelection.create(doc, textAt(doc, 'Time', 2)) });
+		expect(deleteWholeTable(state, (tr) => (state = state.apply(tr)))).toBe(true);
+		expect(tables(state.doc)).toBe(0);
+		expect(state.doc.textContent).not.toContain('Timing for each run');
+		expect(state.doc.textContent).toContain(source === FIGURE ? 'A closing paragraph' : 'After.');
+		expect(undo(state, (tr) => (state = state.apply(tr)))).toBe(true);
+		expect(state.doc.eq(doc)).toBe(true);
+	});
+});
 
 describe('an edit across a table edge', () => {
 	it('deletes the whole table when a selection runs from a list item into a cell', () => {

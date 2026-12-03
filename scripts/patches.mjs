@@ -46,6 +46,98 @@ export const PATCHES = [
     replace: "return `/typwriter/api/file?path=${encodeURIComponent(path)}`;"
   },
 
+  // ---------- 可视化图片与表格 ----------
+  {
+    id: "image.upload-error-message",
+    why: "图片上传失败后清理当前占位并向用户显示原因",
+    file: `${APP}/lib/editor/visual/extensions/image/imagepluginutils.ts`,
+    search: "export type ImageUploadReturn = { url: string; alt?: string };",
+    replace: `export type ImageUploadReturn = { url: string; alt?: string };
+
+function reportUploadError(view: EditorView, id: object, error: unknown) {
+	if (view.isDestroyed) return;
+	const removeMeta: RemoveImagePlaceholder = { type: 'remove', id };
+	view.dispatch(view.state.tr.setMeta(imagePluginKey, removeMeta));
+	const reason = error instanceof Error ? error.message : String(error);
+	toaster.error({ title: m.image_save_failed({ reason }), duration: 6000 });
+}`
+  },
+  {
+    id: "image.upload-error-i18n",
+    why: "复用图片保存失败的本地化提示",
+    file: `${APP}/lib/editor/visual/extensions/image/imagepluginutils.ts`,
+    search: "import { generateLabel } from '$lib/editor/visual/label';",
+    replace: "import { m } from '$lib/paraglide/messages';\nimport { toaster } from '$lib/modals/toaster-svelte';\nimport { generateLabel } from '$lib/editor/visual/label';"
+  },
+  {
+    id: "image.upload-error-callback",
+    why: "异步图片上传失败时使用当前事务，不重复提交原来的选择区删除",
+    file: `${APP}/lib/editor/visual/extensions/image/imagepluginutils.ts`,
+    search: `\t\t() => {
+\t\t\tconst removeMeta: RemoveImagePlaceholder = { type: 'remove', id };
+\t\t\tview.dispatch(tr.setMeta(imagePluginKey, removeMeta));
+\t\t}`,
+    replace: "\t\t(error) => reportUploadError(view, id, error)"
+  },
+  {
+    id: "image.upload-function-error",
+    why: "函数式上传失败也清理当前占位并显示提示",
+    file: `${APP}/lib/editor/visual/extensions/image/imagepluginutils.ts`,
+    search: `\t\t.catch((reason) => {
+\t\t\tconst removeMeta: RemoveImagePlaceholder = { type: 'remove', id };
+\t\t\tview.dispatch(tr.setMeta(imagePluginKey, removeMeta));
+\t\t\tthrow reason;
+\t\t});`,
+    replace: `\t\t.catch((reason) => {
+\t\t\treportUploadError(view, id, reason);
+\t\t\tthrow reason;
+\t\t});`
+  },
+  {
+    id: "table.delete-wrapper-command",
+    why: "删除带标题的表格时同时移除表格和标题所在的包装节点",
+    file: `${APP}/lib/editor/visual/extensions/table/wholeTableEdits.ts`,
+    search: "import { Plugin, TextSelection } from 'prosemirror-state';",
+    replace: `import { Plugin, TextSelection, type Command } from 'prosemirror-state';
+import { deleteTable, findTable } from 'prosemirror-tables';`
+  },
+  {
+    id: "table.delete-wrapper-range",
+    why: "右键删除与块删除对同一个表格对象生效",
+    file: `${APP}/lib/editor/visual/extensions/table/wholeTableEdits.ts`,
+    search: "export const wholeTableEdits = new Plugin({",
+    replace: `export const deleteWholeTable: Command = (state, dispatch) => {
+\tconst table = findTable(state.selection.$anchor);
+\tif (!table) return false;
+\tconst $beforeTable = state.doc.resolve(table.pos);
+\tif ($beforeTable.parent.type.name !== 'table_wrapper') return deleteTable(state, dispatch);
+\tdispatch?.(state.tr.delete($beforeTable.before(), $beforeTable.after()).scrollIntoView());
+\treturn true;
+};
+
+export const wholeTableEdits = new Plugin({`
+  },
+  {
+    id: "table.delete-wrapper-menu-import",
+    why: "右键菜单使用包含表题的表格删除命令",
+    file: `${APP}/lib/editor/visual/contextMenu/contextMenuItems.ts`,
+    search: `\tdeleteTable,
+\tmergeCells,
+\tsplitCell
+} from 'prosemirror-tables';`,
+    replace: `\tmergeCells,
+\tsplitCell
+} from 'prosemirror-tables';
+import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTableEdits';`
+  },
+  {
+    id: "table.delete-wrapper-menu-action",
+    why: "右键删除移除网格、表题和标签",
+    file: `${APP}/lib/editor/visual/contextMenu/contextMenuItems.ts`,
+    search: "deleteTable(state, dispatch);",
+    replace: "deleteWholeTable(state, dispatch);"
+  },
+
   // ---------- 代理（DSH） ----------
   {
     id: "agent.panel-presets",

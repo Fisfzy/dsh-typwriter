@@ -8,10 +8,10 @@ import {
 	addRowBefore,
 	addRowAfter,
 	deleteRow,
-	deleteTable,
 	mergeCells,
 	splitCell
 } from 'prosemirror-tables';
+import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTableEdits';
 import { Copy, Clipboard, Plus, Trash2, Combine, SplitSquareHorizontal } from '@lucide/svelte';
 import { editorViewStore } from '$lib/stores/editorStore';
 import { toaster } from '$lib/modals/toaster-svelte';
@@ -190,7 +190,7 @@ export function buildTableMenuItems(deps: TableMenuDeps): ContextMenuEntry[] {
 			action: () => {
 				const view = editorView()!;
 				const { state, dispatch } = view;
-				deleteTable(state, dispatch);
+				deleteWholeTable(state, dispatch);
 			}
 		}
 	];

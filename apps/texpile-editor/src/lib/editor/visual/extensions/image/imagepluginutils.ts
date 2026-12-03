@@ -1,6 +1,8 @@
 import { PluginKey } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Schema } from 'prosemirror-model';
+import { m } from '$lib/paraglide/messages';
+import { toaster } from '$lib/modals/toaster-svelte';
 import { generateLabel } from '$lib/editor/visual/label';
 import type { ImagePluginSettings, ImagePluginState, InsertImagePlaceholder, RemoveImagePlaceholder } from './types';
 
@@ -20,6 +22,14 @@ export function dataUriToFile(dataUri: string, name: string) {
 export const imagePluginKey = new PluginKey<ImagePluginState>('imagePlugin');
 
 export type ImageUploadReturn = { url: string; alt?: string };
+
+function reportUploadError(view: EditorView, id: object, error: unknown) {
+	if (view.isDestroyed) return;
+	const removeMeta: RemoveImagePlaceholder = { type: 'remove', id };
+	view.dispatch(view.state.tr.setMeta(imagePluginKey, removeMeta));
+	const reason = error instanceof Error ? error.message : String(error);
+	toaster.error({ title: m.image_save_failed({ reason }), duration: 6000 });
+}
 
 export function startImageUploadFn(
 	view: EditorView,
@@ -66,8 +76,7 @@ export function startImageUploadFn(
 			return uploaded;
 		})
 		.catch((reason) => {
-			const removeMeta: RemoveImagePlaceholder = { type: 'remove', id };
-			view.dispatch(tr.setMeta(imagePluginKey, removeMeta));
+			reportUploadError(view, id, reason);
 			throw reason;
 		});
 }
@@ -114,10 +123,7 @@ export function startImageUpload(
 					.setMeta(imagePluginKey, removeMeta)
 			);
 		},
-		() => {
-			const removeMeta: RemoveImagePlaceholder = { type: 'remove', id };
-			view.dispatch(tr.setMeta(imagePluginKey, removeMeta));
-		}
+		(error) => reportUploadError(view, id, error)
 	);
 }
 

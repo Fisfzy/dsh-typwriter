@@ -649,7 +649,12 @@
       return invoke('fs:write', path, content);
     },
     fsWriteBinary: function (path, bytes) {
-      return invoke('fs:writeBinary', path, bytes);
+      var data = new Uint8Array(bytes);
+      var chunks = [];
+      for (var i = 0; i < data.length; i += 8192) {
+        chunks.push(String.fromCharCode.apply(null, data.subarray(i, i + 8192)));
+      }
+      return invoke('fs:writeBinary', path, { base64: btoa(chunks.join('')) });
     },
     // 保存 PDF（Texpile 的 PDF 工具栏「保存 PDF」→ savePdfBytes）：
     // 优先系统「另存为」对话框（File System Access API，用户自选位置与文件名）；
