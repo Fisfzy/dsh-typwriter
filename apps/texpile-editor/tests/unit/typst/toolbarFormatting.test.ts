@@ -105,7 +105,8 @@ describe('Word-style Typst formatting', () => {
 		f.cursor();
 		f.run(clearTextFormatting);
 		f.type('Plain');
-		expect(f.source()).toBe('Plain*Alpha* beta.\n');
+		// Typst requires an explicit strong call after a word, not an in-word * delimiter.
+		expect(f.source()).toBe('Plain#strong[Alpha] beta.\n');
 	});
 
 	it('wraps the current paragraph and updates alignment without nesting', () => {
