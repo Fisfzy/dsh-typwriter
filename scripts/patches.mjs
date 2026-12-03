@@ -244,7 +244,7 @@ import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTable
     why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
     file: `${APP}/lib/editor/visual/extensions/image/ImageSettingsPanel.svelte`,
     search: "\timport { sanitizeLabel } from '$lib/editor/visual/label';\n\timport { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';",
-    replace: "\timport { sanitizeLabel } from '$lib/editor/visual/label';\n\timport { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/plugins/image/imageSave';\n\timport { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';"
+    replace: "\timport { sanitizeLabel } from '$lib/editor/visual/label';\n\timport { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/typstDocumentPlugins';\n\timport { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';"
   },
   {
     id: "typst.image-width-overlay",
@@ -265,7 +265,14 @@ import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTable
     why: "Typst 图像的显示、拖拽和设置统一使用文档宽度",
     file: `${APP}/lib/languages/typst/visual/imageSettings.svelte.ts`,
     search: "import { typstCropFormat } from './extensions/typstImageCrop';\n\ntype OverlayHost",
-    replace: "import { typstCropFormat } from './extensions/typstImageCrop';\nimport { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './plugins/image/imageSave';\n\ntype OverlayHost"
+    replace: "import { typstCropFormat } from './extensions/typstImageCrop';\nimport { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './typstDocumentPlugins';\n\ntype OverlayHost"
+  },
+  {
+    id: "typst.image-width-entry",
+    why: "通过 Typst 文档插件入口共享图像宽度模型",
+    file: `${APP}/lib/languages/typst/visual/typstDocumentPlugins.ts`,
+    search: "import { imageDocument } from './plugins/image/document';\nimport { lineDocument }",
+    replace: "import { imageDocument } from './plugins/image/document';\nexport { typstImagePercent, typstImageWidth, typstImageWidthPx, writeTypstImageWidth } from './plugins/image/imageSave';\nimport { lineDocument }"
   },
   {
     id: "typst.image-width-dialect-doc",

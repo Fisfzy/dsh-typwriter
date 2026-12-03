@@ -9,7 +9,7 @@ import type { ImagePluginSettings } from '$lib/editor/visual/extensions/image/ty
 import { createTemplateEditorSettings, createLocalImageSettings } from '$lib/editor/visual/extensions/image/imageplugin.svelte';
 import ImageOverlay from '$lib/editor/visual/extensions/image/ImageOverlay.svelte';
 import { typstCropFormat } from './extensions/typstImageCrop';
-import { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './plugins/image/imageSave';
+import { typstImagePercent, typstImageWidthPx, writeTypstImageWidth } from './typstDocumentPlugins';
 
 type OverlayHost = {
 	__svelteComponentProps?: { node: PMNode; view: EditorView; getPos: () => number | undefined };

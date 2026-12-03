@@ -7,7 +7,7 @@
 	import type { Node as PMNode } from 'prosemirror-model';
 	import type { Dialect } from '$lib/editor/visual/dialect';
 	import { sanitizeLabel } from '$lib/editor/visual/label';
-	import { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/plugins/image/imageSave';
+	import { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/typstDocumentPlugins';
 	import { DEFAULT_FIGURE_FRACTION, FIGURE_SIZE_STEP } from './figureDefaults';
 	import { labelTaken } from '$lib/editor/visual/labelTaken';
 	import { announceLabelRenamed, repointRefs } from '$lib/editor/visual/repointRefs';

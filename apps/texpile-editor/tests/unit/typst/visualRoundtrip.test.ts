@@ -16,7 +16,7 @@ import { Slice, type Node } from 'prosemirror-model';
 import { EditorState as EditorState_pm } from 'prosemirror-state';
 import { CellSelection, mergeCells } from 'prosemirror-tables';
 import { createTypstImageSettings } from '$lib/languages/typst/visual/imageSettings.svelte';
-import { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/plugins/image/imageSave';
+import { typstImageWidth, writeTypstImageWidth } from '$lib/languages/typst/visual/typstDocumentPlugins';
 
 /** the no-edit save: parse then serialize, nothing touched. */
 function roundtrip(src: string): string {

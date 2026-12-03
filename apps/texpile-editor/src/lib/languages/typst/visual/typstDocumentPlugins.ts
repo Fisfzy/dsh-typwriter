@@ -4,6 +4,7 @@ import { figureDocument } from './plugins/figure/document';
 import { gridDocument } from './plugins/grid/document';
 import { headingDocument } from './plugins/heading/document';
 import { imageDocument } from './plugins/image/document';
+export { typstImagePercent, typstImageWidth, typstImageWidthPx, writeTypstImageWidth } from './plugins/image/imageSave';
 import { lineDocument } from './plugins/line/document';
 import { lineBreakDocument } from './plugins/lineBreak/document';
 import { linkDocument } from './plugins/link/document';
