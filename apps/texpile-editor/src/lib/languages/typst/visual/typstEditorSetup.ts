@@ -386,14 +386,14 @@ export function typstEditorPlugins(setup: TypstEditorSetup): Plugin[] {
 	];
 }
 
-export function typstNodeViews(docDir: () => string): NonNullable<EditorProps['nodeViews']> {
+export function typstNodeViews(docDir: () => string, docPath: () => string | null): NonNullable<EditorProps['nodeViews']> {
 	return {
 		// typst raw islands are the safety valve for everything unmodeled: plain CM views
 		// (highlighting picked by attrs.lang), never a latex-specialized node view. The dressed-up
 		// ones keep their text verbatim: #bibliography as a card, a comment folded to a line
 		raw_latex: (node, view, getPos, decorations) =>
 			isTypstBibliography(node.textContent)
-				? new TypstBibliographyView(node, view, getPos as () => number)
+				? new TypstBibliographyView(node, view, getPos as () => number, docPath)
 				: isFigureBlock(cetzLanguage, node.textContent)
 					? new FigureCardView(node, view, getPos as () => number, cetzLanguage, m.figure_card_cetz())
 					: drawnOrSource(node, view, getPos as () => number, decorations, typstChipKind(true)),
