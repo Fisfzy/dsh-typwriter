@@ -47,9 +47,13 @@ export function arraySpec(parts: string[]): string {
 }
 
 export function setTableColumns(state: EditorState, pos: number, spec: string): Transaction | null {
-	const table = state.doc.nodeAt(pos);
+	return setTableColumnsInTransaction(state.tr, pos, spec);
+}
+
+export function setTableColumnsInTransaction(tr: Transaction, pos: number, spec: string): Transaction | null {
+	const table = tr.doc.nodeAt(pos);
 	if (table?.type.spec.tableRole !== 'table' || columnSpecCount(spec) !== TableMap.get(table).width) return null;
-	const tr = state.tr.setNodeMarkup(pos, undefined, { ...table.attrs, colspec: spec });
+	tr.setNodeMarkup(pos, undefined, { ...table.attrs, colspec: spec });
 	table.descendants((cell, offset) => {
 		if (cell.type.spec.tableRole === 'row') return true;
 		if (cell.attrs.colwidth) tr.setNodeMarkup(pos + 1 + offset, undefined, { ...cell.attrs, colwidth: null });

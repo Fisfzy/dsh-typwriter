@@ -1,18 +1,9 @@
 import { Plugin, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
-import {
-	addColumnAfter,
-	addColumnBefore,
-	addRowAfter,
-	addRowBefore,
-	deleteColumn,
-	deleteRow,
-	findTable,
-	isInTable,
-	TableMap
-} from 'prosemirror-tables';
+import { addRowAfter, addRowBefore, deleteRow, findTable, isInTable, TableMap } from 'prosemirror-tables';
 import { SvelteMap } from 'svelte/reactivity';
 import { visualAlignments } from './tableColumns';
+import { typstColumnCommands } from './tableStructure';
 
 export function selectedTable(state: EditorState) {
 	return isInTable(state) ? findTable(state.selection.$anchor) : null;
@@ -24,9 +15,7 @@ export const structureCommands = {
 	addRowBefore,
 	addRowAfter,
 	deleteRow,
-	addColumnBefore,
-	addColumnAfter,
-	deleteColumn
+	...typstColumnCommands
 };
 
 export function tableAlignments(state: EditorState): DecorationSet {

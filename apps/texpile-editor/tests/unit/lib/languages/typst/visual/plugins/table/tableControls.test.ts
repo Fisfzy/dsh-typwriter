@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
-import { TableMap } from 'prosemirror-tables';
+import { CellSelection, TableMap } from 'prosemirror-tables';
 import { parseTypstFile, serializeTypstFile } from '$lib/languages/typst/visual/roundtrip';
 import {
 	arraySpec,
@@ -67,6 +67,48 @@ describe('Typst visual table controls', () => {
 		run(structureCommands.deleteRow);
 		run(structureCommands.deleteColumn);
 		expect(TableMap.get(selectedTable(state)!.node)).toMatchObject({ width: 2, height: 2 });
+	});
+
+	it.each([
+		['addColumnBefore', 0, '(1fr, 2fr, 1fr)'],
+		['addColumnAfter', 1, '(2fr, 1fr, 1fr)']
+	] as const)('keeps the authored ratios after %s and deleting the inserted column', (command, inserted, expanded) => {
+		const parsed = parseTypstFile('#figure(table(columns: (2fr, 1fr), [A], [B], [C], [D]), caption: [Title])\n');
+		let state = EditorState.create({ doc: parsed.doc });
+		let pos = -1;
+		state.doc.descendants((node, offset) => {
+			if (node.type.spec.tableRole === 'table') pos = offset;
+		});
+		const table = state.doc.nodeAt(pos)!;
+		const sizing = state.tr;
+		TableMap.get(table).map.forEach((offset, i) => {
+			const cell = table.nodeAt(offset)!;
+			sizing.setNodeMarkup(pos + 1 + offset, undefined, { ...cell.attrs, colwidth: [i % 2 === 0 ? 200 : 100] });
+		});
+		state = state.apply(sizing);
+		const select = (col: number) => {
+			const offset = TableMap.get(state.doc.nodeAt(pos)!).map[col];
+			state = state.apply(state.tr.setSelection(CellSelection.create(state.doc, pos + 1 + offset)));
+		};
+		const dispatch = (tr: typeof state.tr) => (state = state.apply(tr));
+		select(0);
+		expect(structureCommands[command](state, dispatch)).toBe(true);
+		expect(serializeTypstFile(parsed, state.doc)).toContain(`columns: ${expanded}`);
+		select(inserted);
+		expect(structureCommands.deleteColumn(state, dispatch)).toBe(true);
+		const restored = serializeTypstFile(parsed, state.doc);
+		expect(restored).toContain('columns: (2fr, 1fr)');
+		expect(restored).toContain('[A], [B]');
+		expect(restored).toContain('[C], [D]');
+	});
+
+	it('drops the selected tracks without reweighting auto, fixed or fractional survivors', () => {
+		const parsed = parseTypstFile('#table(columns: (auto, 3fr, 1fr, 2cm, 4fr), [A], [B], [C], [D], [E])\n');
+		let state = EditorState.create({ doc: parsed.doc });
+		const cells = TableMap.get(state.doc.firstChild!).map;
+		state = state.apply(state.tr.setSelection(CellSelection.create(state.doc, 1 + cells[1], 1 + cells[2])));
+		expect(structureCommands.deleteColumn(state, (tr) => (state = state.apply(tr)))).toBe(true);
+		expect(serializeTypstFile(parsed, state.doc)).toContain('columns: (auto, 2cm, 4fr)');
 	});
 
 	it('navigates the size grid and accepts a larger custom size', () => {
