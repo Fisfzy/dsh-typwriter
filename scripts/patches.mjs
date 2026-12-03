@@ -136,6 +136,156 @@ export const PATCHES = [
     file: `${APP}/lib/preview/invertColors/InvertColorsItem.svelte`,
     search: "use:tip={'Invert page colors'}",
     replace: "use:tip={'反转页面颜色'}"
+  },
+
+  // ---------- Typst 项目目录 ----------
+  {
+    id: "typst.outline-root-paths",
+    why: "目录按 Typst 规则解析相对路径和项目根路径，保留实际文件名用于跳转",
+    file: `${APP}/lib/editor/visual/extensions/tableofcontents/projectOutline.ts`,
+    search: `/** a Typst paper's: the main file down its #include chain, each file's headings around the spots it includes others */
+export function typstProjectOutline(input: {
+	main: string;
+	open: string;
+	openOutline: TypstOutline;
+	outlines: Record<string, TypstOutline>;
+}): TocItem[] | null {
+	const { main, open } = input;
+	const byKey = new Map(Object.entries(input.outlines).map(([file, o]) => [pathKey(normalizePath(file)), o]));
+	byKey.set(pathKey(normalizePath(open)), input.openOutline);
+	const seen = new Set<string>();
+	let reached = false;
+	function walk(file: string, depth: number): TocItem[] {
+		const key = pathKey(normalizePath(file));
+		const outline = byKey.get(key);
+		if (!outline || seen.has(key) || depth > 20) return [];
+		seen.add(key);
+		const own = samePath(file, open);
+		reached ||= own;
+		const { items } = outline;
+		const out: TocItem[] = [];
+		let k = 0;
+		function take(until: number): void {
+			for (; k < items.length && items[k].pos < until; k++) out.push(own ? items[k] : { ...items[k], file });
+		}
+		for (const inc of [...outline.includes].sort((a, b) => a.pos - b.pos)) {
+			take(inc.pos);
+			out.push(...walk(joinPath(dirname(file), inc.target), depth + 1));
+		}
+		take(Infinity);
+		return out;
+	}
+	const paper = walk(main, 0);
+	return reached ? paper : null;
+}
+
+/** the same guess for Typst, down #include */
+export function guessedTypstMain(open: string, outlines: Record<string, TypstOutline>): string | null {
+	const byKey = new Map(Object.entries(outlines).map(([file, o]) => [pathKey(normalizePath(file)), o]));
+	function reach(file: string, seen: Set<string>): Set<string> {
+		const key = pathKey(normalizePath(file));
+		if (seen.has(key) || seen.size > 200) return seen;
+		seen.add(key);
+		for (const inc of byKey.get(key)?.includes ?? []) reach(joinPath(dirname(file), inc.target), seen);
+		return seen;
+	}
+	let best: { file: string; reach: number } | null = null;
+	for (const file of Object.keys(outlines)) {
+		const seen = reach(file, new Set());
+		if (seen.size > 1 && seen.has(pathKey(normalizePath(open))) && seen.size > (best?.reach ?? 0)) best = { file, reach: seen.size };
+	}
+	return best?.file ?? null;
+}`,
+    replace: `function typstFileKey(file: string): string {
+	return pathKey(normalizePath(file));
+}
+
+function typstIncludePath(file: string, target: string, root: string | null): string | null {
+	const dir = target.startsWith('/') ? root : dirname(file);
+	return dir === null ? null : joinPath(dir, target);
+}
+
+/** a Typst paper's: the main file down its #include chain, each file's headings around the spots it includes others */
+export function typstProjectOutline(input: {
+	main: string;
+	open: string;
+	openOutline: TypstOutline;
+	outlines: Record<string, TypstOutline>;
+	root?: string | null;
+}): TocItem[] | null {
+	const { main, open, root = null } = input;
+	const byKey = new Map(Object.entries(input.outlines).map(([file, outline]) => [typstFileKey(file), { file, outline }]));
+	const openKey = typstFileKey(open);
+	byKey.set(openKey, { file: open, outline: input.openOutline });
+	const seen = new Set<string>();
+	let reached = false;
+	function walk(path: string, depth: number): TocItem[] {
+		const key = typstFileKey(path);
+		const entry = byKey.get(key);
+		if (!entry || seen.has(key) || depth > 20) return [];
+		seen.add(key);
+		const { file, outline } = entry;
+		const own = key === openKey;
+		reached ||= own;
+		const { items } = outline;
+		const out: TocItem[] = [];
+		let k = 0;
+		function take(until: number): void {
+			for (; k < items.length && items[k].pos < until; k++) out.push(own ? items[k] : { ...items[k], file });
+		}
+		for (const inc of [...outline.includes].sort((a, b) => a.pos - b.pos)) {
+			take(inc.pos);
+			const target = typstIncludePath(file, inc.target, root);
+			if (target !== null) out.push(...walk(target, depth + 1));
+		}
+		take(Infinity);
+		return out;
+	}
+	const paper = walk(main, 0);
+	return reached ? paper : null;
+}
+
+/** the same guess for Typst, down #include */
+export function guessedTypstMain(open: string, outlines: Record<string, TypstOutline>, root: string | null = null): string | null {
+	const byKey = new Map(Object.entries(outlines).map(([file, outline]) => [typstFileKey(file), { file, outline }]));
+	const openKey = typstFileKey(open);
+	function reach(path: string, seen: Set<string>): Set<string> {
+		const key = typstFileKey(path);
+		const entry = byKey.get(key);
+		if (!entry || seen.has(key) || seen.size > 200) return seen;
+		seen.add(key);
+		const { file, outline } = entry;
+		for (const inc of outline.includes) {
+			const target = typstIncludePath(file, inc.target, root);
+			if (target !== null) reach(target, seen);
+		}
+		return seen;
+	}
+	let best: { file: string; reach: number } | null = null;
+	for (const file of Object.keys(outlines)) {
+		const seen = reach(file, new Set());
+		if (seen.size > 1 && seen.has(openKey) && seen.size > (best?.reach ?? 0)) best = { file, reach: seen.size };
+	}
+	return best?.file ?? null;
+}`
+  },
+  {
+    id: "typst.workspace-outline",
+    why: "用工作区作为绝对包含路径的根，并为独立文件展示它自己的包含链",
+    file: `${APP}/views/workspace/workspaceToc.svelte.ts`,
+    search: `	const { typst } = editedIn(workspaceRoot.current);
+	typst.set(path, own);
+	const outlines = { ...Object.fromEntries(typst), ...projectIntelStore.current.typstOutlines, [path]: own };
+	const main = mainFile.current ?? guessedTypstMain(path, outlines);
+	return main ? typstProjectOutline({ main, open: path, openOutline: own, outlines }) : null;`,
+    replace: `	const root = workspaceRoot.current;
+	const { typst } = editedIn(root);
+	typst.set(path, own);
+	const outlines = { ...Object.fromEntries(typst), ...projectIntelStore.current.typstOutlines, [path]: own };
+	const main = mainFile.current ?? guessedTypstMain(path, outlines, root);
+	const input = { open: path, openOutline: own, outlines, root };
+	const paper = main ? typstProjectOutline({ ...input, main }) : null;
+	return paper ?? (own.includes.length ? typstProjectOutline({ ...input, main: path }) : null);`
   }
 ];
 
