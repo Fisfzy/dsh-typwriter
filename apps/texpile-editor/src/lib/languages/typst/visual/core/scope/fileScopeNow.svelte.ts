@@ -1,13 +1,15 @@
 // the names the open Typst file imports and binds, for the faces that draw a call as what it prints
+import { untrack } from 'svelte';
 import { box } from '$lib/runes/box.svelte';
 import { loadPackage, loadedPackage, typstFileScope, type PackageCacheReader, type TypstFileScope } from '../../../knowledge';
 import { changedLets, readFileLets, type FileLets } from './fileLets';
-import { projectScope, projectTexts, type ProjectFiles } from './projectScope';
+import { projectScope, projectTemplateLanguages, projectTexts, type ProjectFiles } from './projectScope';
 
 export type { ProjectFiles } from './projectScope';
 
 export const typstScopeNow = box<TypstFileScope | null>(null);
 export const typstNamesNow = box(0);
+export const typstTemplateLanguagesNow = box<(ReturnType<typeof projectTemplateLanguages> & { path: string }) | null>(null);
 
 export type TypstExpansion = { scope: TypstFileScope; caller: TypstFileScope; args: string[]; body: string };
 
@@ -96,6 +98,13 @@ let followed: Followed | null = null;
 let lets: FileLets = readFileLets('');
 let latest = '';
 
+function publishTemplateLanguages(at: Followed): void {
+	const project = at.project;
+	const languages = project ? { path: project.path, ...projectTemplateLanguages(latest, lets.templates, project, at.texts) } : null;
+	if (JSON.stringify(languages) !== JSON.stringify(untrack(() => typstTemplateLanguagesNow.current)))
+		typstTemplateLanguagesNow.current = languages;
+}
+
 async function readProject(at: Followed): Promise<void> {
 	const texts = await textsOf(latest, at.project);
 	if (at.build && [...texts].every(([path, text]) => at.texts.get(path) === text) && texts.size === at.texts.size) return;
@@ -103,6 +112,7 @@ async function readProject(at: Followed): Promise<void> {
 	if (followed !== at) return;
 	followed = { ...at, texts, build };
 	lets = readFileLets(latest);
+	publishTemplateLanguages(followed);
 	publish(build(latest), null);
 	redrawEveryChip();
 }
@@ -113,6 +123,7 @@ export function followTypstImports(source: string, cache: PackageCacheReader | n
 	const key = [project?.path ?? '', project?.main ?? '', now.imports].join('\n');
 	if (key !== followed?.key) {
 		lets = now;
+		typstTemplateLanguagesNow.current = null;
 		followed = { key, cache, project, texts: new Map(), build: null };
 		void readProject(followed);
 		return;
@@ -121,9 +132,12 @@ export function followTypstImports(source: string, cache: PackageCacheReader | n
 	followed.project = project;
 	if (!followed.build) return;
 	const changed = changedLets(lets, now);
-	if (!changed.size) return;
+	const templatesChanged = lets.templates.join('\n') !== now.templates.join('\n');
+	if (!changed.size && !templatesChanged) return;
 	const renamed = now.names !== lets.names;
 	lets = now;
+	publishTemplateLanguages(followed);
+	if (!changed.size) return;
 	publish(followed.build(source), changed);
 	if (renamed || [...changed].some((name) => awaited.has(name))) redrawEveryTypstChipSoon();
 }

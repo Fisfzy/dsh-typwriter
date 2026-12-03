@@ -10,6 +10,9 @@ import { namedArg, readTypstCall, typstSyntax, type TypstCall } from '../core/re
 import { unquoted } from '../../syntax/typstCalls';
 import { declaredLanguage, type DeclaredLanguage } from '$lib/editor/declaredLanguage';
 import { mainFileLanguage } from '$lib/editor/spellcheck/languages/spellingLanguage.svelte';
+import { relativeInside } from '$lib/workspace/fileSystem';
+import { workspaceRoot } from '$lib/workspace/workspaceStore';
+import { typstTemplateLanguagesNow } from '../core/scope/fileScopeNow.svelte';
 import { typstBibliographyTitle } from './typstBibliographyTitle';
 
 // the call the chip opens with; a label after it (`#bibliography(..) <refs>`) is the chip's own
@@ -26,13 +29,16 @@ export function isTypstBibliography(text: string): boolean {
 	return bibliographyCall(text) !== null;
 }
 
-/** the file's own `#set text(lang: ..)`, else its main file's */
-export function documentLanguage(doc: Node): DeclaredLanguage | undefined {
+/** the file's own language (direct or from a template), else its main file's */
+export function documentLanguage(
+	doc: Node,
+	templates?: { local?: DeclaredLanguage; main?: DeclaredLanguage }
+): DeclaredLanguage | undefined {
 	const rules: string[] = [];
 	doc.forEach((child) => {
 		if (child.type.name === 'raw_latex' && child.textContent.startsWith('#set')) rules.push(child.textContent);
 	});
-	return (rules.length ? declaredLanguage(rules.join('\n')) : undefined) ?? mainFileLanguage.current;
+	return (rules.length ? declaredLanguage(rules.join('\n')) : undefined) ?? templates?.local ?? mainFileLanguage.current ?? templates?.main;
 }
 
 /** The heading from `title: "..."`, or the default typst uses in the document's language. */
@@ -46,13 +52,13 @@ export class TypstBibliographyView implements NodeView {
 	dom: HTMLElement;
 	private view: EditorView;
 	private getPos: () => number;
-	private props = $state<{ heading: string; selected: boolean }>({ heading: 'Bibliography', selected: false });
+	private props = $state({ selected: false, text: '' });
 	private component: Record<string, unknown> | null = null;
 
-	constructor(node: Node, view: EditorView, getPos: () => number) {
+	constructor(node: Node, view: EditorView, getPos: () => number, docPath: () => string | null) {
 		this.view = view;
 		this.getPos = getPos;
-		this.props.heading = typBibHeading(node.textContent, documentLanguage(this.view.state.doc));
+		this.props.text = node.textContent;
 
 		const el = document.createElement('div');
 		el.className = 'latex-bibliography';
@@ -65,12 +71,27 @@ export class TypstBibliographyView implements NodeView {
 			if (pos != null) this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, pos)));
 		});
 		this.dom = el;
-		this.component = mount(BibliographyView, { target: el, props: this.props });
+		const { props } = this;
+		this.component = mount(BibliographyView, {
+			target: el,
+			props: {
+				get heading() {
+					const templates = typstTemplateLanguagesNow.current;
+					const root = workspaceRoot.current;
+					const path = docPath();
+					const inFile = templates && root && path && relativeInside(root, path) === templates.path ? templates : undefined;
+					return typBibHeading(props.text, documentLanguage(view.state.doc, inFile));
+				},
+				get selected() {
+					return props.selected;
+				}
+			}
+		});
 	}
 
 	update(node: Node): boolean {
 		if (!isTypstBibliography(node.textContent)) return false;
-		this.props.heading = typBibHeading(node.textContent, documentLanguage(this.view.state.doc));
+		this.props.text = node.textContent;
 		return true;
 	}
 	selectNode() {

@@ -149,7 +149,10 @@
 				spellcheck: 'false'
 			}),
 			state: editorState,
-			nodeViews: typstNodeViews(() => docDir),
+			nodeViews: typstNodeViews(
+				() => docDir,
+				() => docPath
+			),
 			editable: group.editable,
 			dispatchTransaction(this: EditorView, transaction: Transaction) {
 				// async plugins (spellcheck) can dispatch into a destroyed view on tab switches
@@ -231,7 +234,14 @@
 		const names = typstNamesNow.current;
 		if (names === drawnNames) return;
 		drawnNames = names;
-		untrack(() => editorView?.setProps({ nodeViews: typstNodeViews(() => docDir) }));
+		untrack(() =>
+			editorView?.setProps({
+				nodeViews: typstNodeViews(
+					() => docDir,
+					() => docPath
+				)
+			})
+		);
 	});
 
 	$effect(() => {

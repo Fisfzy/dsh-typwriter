@@ -1,5 +1,7 @@
 // the scope of a file within its project, the counterpart of LaTeX's projectMacros
 import { loadedPackage, localImports, localIncludes, typstFileScope, type OwnLet, type TypstFileScope } from '../../../knowledge';
+import { typstTop } from '../../../knowledge/scan/syntax';
+import { shownTemplates, templateLanguage } from './templateLanguage';
 
 export type ProjectFiles = {
 	path: string;
@@ -23,6 +25,20 @@ export async function projectTexts(source: string, project: ProjectFiles): Promi
 		if (next === project.main) queue.push(...localIncludes(text, next));
 	}
 	return texts;
+}
+
+export function projectTemplateLanguages(source: string, templates: string[], project: ProjectFiles, texts: Map<string, string | null>) {
+	function read(path: string): string | null {
+		return texts.get(path) ?? null;
+	}
+	function language(text: string, path: string, names: string[]) {
+		return names.length ? templateLanguage(names, typstFileScope(text, loadedPackage, path, read)) : undefined;
+	}
+	const main = project.main && project.main !== project.path ? read(project.main) : null;
+	return {
+		local: language(source, project.path, templates),
+		main: main && project.main ? language(main, project.main, shownTemplates(typstTop(main), main)) : undefined
+	};
 }
 
 export function projectScope(project: ProjectFiles, texts: Map<string, string | null>): (source: string) => TypstFileScope {
