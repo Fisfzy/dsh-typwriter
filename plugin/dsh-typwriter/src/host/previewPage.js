@@ -49,6 +49,31 @@ function withPdfSpacing(html) {
 	return out;
 }
 
+function withJumpSync(html) {
+	// 混合渲染的 canvas 容器也叫 typst-page，但只有外层 SVG 页有定位用的尺寸。
+	const out = html.replace(
+		'if (mayPageElem && mayPageElem[0] === 4) {',
+		'if (mayPageElem && mayPageElem[0] === 4 && elem.hasAttribute("data-page-width") && elem.hasAttribute("data-page-height")) {'
+	);
+	// 翻页后的 SVG 重排会立即重设 scrollTop，取消还没来得及移动的平滑跳转。
+	// 只修改定位（保留高亮提示），不影响滚轮、缩放和正在进行的尺寸调整。
+	return out.replace(
+		/^(    scrollTo\(pageWidth, pageNo, innerLeft, innerTop\) \{\n)([\s\S]*?)(^    \})/m,
+		(method, start, body, end) => {
+			if (!body.includes('scrollElem.scrollTo({\n          behavior: "smooth",')) return method;
+			return (
+				start +
+				'      this.clearSvgResizeAnchor?.();\n' +
+				body.replaceAll(
+					'scrollElem.scrollTo({\n          behavior: "smooth",',
+					'scrollElem.scrollTo({\n          behavior: "instant",'
+				) +
+				end
+			);
+		}
+	);
+}
+
 // CSS 值消毒：只放行颜色语法里会出现的字符（hex / rgb() / hsl() / 颜色词），
 // 引号、分号、尖括号、花括号一律不过——注入页是 HTML 模板，别留注入口子
 function cssColour(v) {
@@ -630,6 +655,7 @@ export function preparePreviewPage(html, opts) {
 		throw new Error('tinymist preview page has neither the derived nor the placeholder websocket address');
 	}
 	out = withPdfSpacing(out);
+	out = withJumpSync(out);
 	out = withCanvasDensity(out);
 	const offscreen = withOffscreenCanvas(out);
 	const inject = injection(opts) + (offscreen !== out ? OFFSCREEN_CANVAS_SCRIPT : '');
