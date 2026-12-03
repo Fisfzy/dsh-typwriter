@@ -12,7 +12,7 @@ function run(command, args, env, mergeStderr = true) {
   return new Promise((resolve) => {
     let out = '';
     const child = spawn(command, args, { windowsHide: true, env: { ...process.env, ...env } });
-    child.stdout?.on('data', (c) => (out += c));
+    child.stdout?.setEncoding('utf8').on('data', (c) => (out += c));
     if (mergeStderr) child.stderr?.on('data', (c) => (out += c));
     else child.stderr?.resume();
     child.on('error', () => resolve({ code: -1, out: '' }));
@@ -26,6 +26,7 @@ export async function saveFileDialog({ defaultPath = '', title = '保存', exten
   if (process.platform === 'win32') {
     // 结果走 ENV 传，避免把路径拼进 -Command 字符串里被引号吃掉
     const script = [
+      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
       'Add-Type -AssemblyName System.Windows.Forms',
       '$d = New-Object System.Windows.Forms.SaveFileDialog',
       '$d.Title = $env:TYPWRITER_TITLE',
@@ -41,7 +42,7 @@ export async function saveFileDialog({ defaultPath = '', title = '保存', exten
       TYPWRITER_TITLE: String(title || '保存'),
       TYPWRITER_NAME: defaultPath ? String(defaultPath).split(/[\\/]/).pop() : `export.${ext}`,
       TYPWRITER_FILTER: `${ext.toUpperCase()} (*.${ext})|*.${ext}|所有文件 (*.*)|*.*`
-    });
+    }, false);
     const picked = r.out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() ?? '';
     if (r.code === 0 && picked) {
       logger?.write?.(`[dialog] saveFile -> ${picked}`);
