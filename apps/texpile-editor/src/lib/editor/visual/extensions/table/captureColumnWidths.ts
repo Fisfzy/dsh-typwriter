@@ -20,6 +20,7 @@ import type { Node } from 'prosemirror-model';
 import { parseTracks, distribute, toFrShares, type Track } from '$lib/languages/typst/visual/serialize/tracks';
 
 const key = new PluginKey('captureColumnWidths');
+export const tableWidthInitialization = 'tableWidthInitialization';
 
 /** the grid width of a table: its widest row, spans counted. */
 function gridWidth(table: Node): number {
@@ -93,7 +94,7 @@ function sizedCounts(table: Node): { sized: number; bare: number } {
 }
 
 /** write one width per column onto the cells that start in it. */
-function applyWidths(view: EditorView, table: Node, pos: number, cols: number, widths: (number | null)[]): boolean {
+function applyWidths(view: EditorView, table: Node, pos: number, cols: number, widths: (number | null)[], initializing = false): boolean {
 	const tr = view.state.tr;
 	const covered = new Set<string>();
 	let changed = false;
@@ -113,7 +114,10 @@ function applyWidths(view: EditorView, table: Node, pos: number, cols: number, w
 			c += span;
 		});
 	});
-	if (changed) view.dispatch(tr.setMeta('addToHistory', false));
+	if (changed) {
+		if (initializing) tr.setMeta(tableWidthInitialization, true);
+		view.dispatch(tr.setMeta('addToHistory', false));
+	}
 	return changed;
 }
 
@@ -153,7 +157,7 @@ function sync(view: EditorView): boolean {
 		if (!wantsOpen && !wantsDrag) return false;
 
 		if (wantsOpen && tracks) {
-			applyWidths(view, node, pos, cols, distribute(tracks, m.total));
+			applyWidths(view, node, pos, cols, distribute(tracks, m.total), true);
 		} else if (wantsDrag) {
 			// mid-drag: some columns sized, some not. Snap the whole set and spend the table's width.
 			const shares = toFrShares(m.widths);
