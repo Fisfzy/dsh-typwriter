@@ -1,5 +1,6 @@
 // The plugin's copy of the preview page preparation (plugin/dsh-typwriter/src/host/previewPage.js).
 import { describe, it, expect } from 'vitest';
+import { runInNewContext } from 'node:vm';
 // imported by a computed path so svelte-check does not type-check the untyped plugin host JS
 const HOST_PAGE = '../../../../../plugin/dsh-typwriter/src/host/previewPage.js';
 const { preparePreviewPage } = (await import(/* @vite-ignore */ new URL(HOST_PAGE, import.meta.url).href)) as {
@@ -16,6 +17,59 @@ const OPTS = {
 };
 const FIELD = '__publicField(this, "pixelPerPt", 3);';
 const page = (script: string) => `<html><body><script>const u = "ws://127.0.0.1:23625";\n${script}</script></body></html>`;
+
+function preparedViewer(script: string, globals: object = {}): unknown {
+	const out = preparePreviewPage(page(script), OPTS);
+	return runInNewContext(out.slice(out.indexOf('<script>') + 8, out.indexOf('</script>')), globals);
+}
+
+describe('jump sync in the preview page', () => {
+	it('uses the outer SVG page to locate text on a nested canvas page', () => {
+		const outer = { hasAttribute: () => true, parentElement: null };
+		const canvas = { hasAttribute: () => false, parentElement: outer };
+		const result = preparedViewer(
+			`let elem = canvas;
+while (elem) {
+  const mayPageElem = [4, elem];
+  if (mayPageElem && mayPageElem[0] === 4) {
+    break;
+  }
+  elem = elem.parentElement;
+}
+elem;`,
+			{ canvas }
+		);
+		expect(result).toBe(outer);
+	});
+
+	it.each([40, 80])('scrolls a jump immediately and clears the old resize anchor (page width %i)', (width) => {
+		const result = preparedViewer(
+			`const calls = [];
+class Viewer {
+    hookedElem = { parentElement: { scrollTo: (opts) => { calls.push(opts.behavior); } } };
+    clearSvgResizeAnchor() { calls.push("clear"); }
+    scrollTo(pageWidth, pageNo, innerLeft, innerTop) {
+      const scrollElem = this.hookedElem.parentElement;
+      if (pageWidth < 50) {
+        scrollElem.scrollTo({
+          behavior: "smooth",
+          top: innerTop
+        });
+      } else {
+        scrollElem.scrollTo({
+          behavior: "smooth",
+          top: innerTop
+        });
+      }
+    }
+}
+new Viewer().scrollTo(width, 3, 0, 200);
+calls;`,
+			{ width }
+		);
+		expect(result).toEqual(['clear', 'instant']);
+	});
+});
 
 describe('canvas density of the preview page', () => {
 	it('scales canvases to the screen instead of a fixed 3 px/pt', () => {
