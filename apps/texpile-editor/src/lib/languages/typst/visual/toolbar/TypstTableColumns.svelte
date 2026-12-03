@@ -28,14 +28,16 @@
 		end: m.typst_table_align_end()
 	};
 
-	function changeSpec({ currentTarget: input }: Event & { currentTarget: HTMLInputElement }) {
+	function changeSpec(event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
 		const pos = getPos();
 		const tr = pos != null && setTableColumns(view.state, pos, input.value.trim());
 		if (!tr) input.value = spec;
 		else view.dispatch(tr);
 	}
 
-	function changeWidth(index: number, { currentTarget: input }: Event & { currentTarget: HTMLInputElement }) {
+	function changeWidth(index: number, event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
 		const pos = getPos();
 		if (!widths || pos == null) return;
 		const value = input.value.trim();
