@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latexCount, typstCount } from '$lib/workspace/wordCount/proseWords';
+import { countProse, latexCount, typstCount } from '$lib/workspace/wordCount/proseWords';
 
 describe('latexCount', () => {
 	it('counts body text, headings, captions and footnotes apart, and no markup', () => {
@@ -124,5 +124,16 @@ $ y = F(x) + x $
 #figure(image("block.png", width: 80%), caption: [A residual block.])
 The end.`;
 		expect(typstCount(typ).words).toEqual({ body: 10, headings: 1, captions: 3, footnotes: 3, tables: 0 });
+	});
+
+	it('counts each Chinese or Japanese character as a word, and no punctuation', () => {
+		expect(typstCount('= 引言\n\n这是正文，引用了 @knuth1984。').words).toMatchObject({ body: 7, headings: 2 });
+		expect(typstCount('ひらがなとカタカナ').words.body).toBe(9);
+	});
+});
+
+describe('countProse', () => {
+	it('counts CJK characters one by one, Latin words by spaces, and characters as written', () => {
+		expect(countProse('一些加粗文字 with English，结束。')).toEqual({ words: 10, characters: 21, charactersWithSpaces: 23 });
 	});
 });
