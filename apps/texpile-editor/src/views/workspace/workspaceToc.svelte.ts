@@ -66,11 +66,14 @@ function projectOf(doc: Pick<DocumentBuffer, 'path' | 'texSource'>) {
 /** the same for a .typ, from its outline as its editor has it now */
 function typstPaperOf(path: string | null, own: TypstOutline) {
 	if (!path) return null;
-	const { typst } = editedIn(workspaceRoot.current);
+	const root = workspaceRoot.current;
+	const { typst } = editedIn(root);
 	typst.set(path, own);
 	const outlines = { ...Object.fromEntries(typst), ...projectIntelStore.current.typstOutlines, [path]: own };
-	const main = mainFile.current ?? guessedTypstMain(path, outlines);
-	return main ? typstProjectOutline({ main, open: path, openOutline: own, outlines }) : null;
+	const main = mainFile.current ?? guessedTypstMain(path, outlines, root);
+	const input = { open: path, openOutline: own, outlines, root };
+	const paper = main ? typstProjectOutline({ ...input, main }) : null;
+	return paper ?? (own.includes.length ? typstProjectOutline({ ...input, main: path }) : null);
 }
 
 /** visual mode's Contents for a file in a paper: the paper's headings, the open file's where its visual editor has them */
