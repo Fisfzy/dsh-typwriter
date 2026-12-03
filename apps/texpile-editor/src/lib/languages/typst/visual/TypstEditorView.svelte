@@ -9,6 +9,7 @@
 	import { EditorView } from 'prosemirror-view';
 	import type { Node as PMNode } from 'prosemirror-model';
 	import { padTablesInState } from '$lib/editor/visual/padTables';
+	import { tableWidthInitialization } from '$lib/editor/visual/extensions/table/captureColumnWidths';
 	import { isTypstLargeDocument } from './largeDocument';
 	import { typSchema } from './schema';
 	import { typstEditorPlugins, typstNodeViews } from './typstEditorSetup';
@@ -161,7 +162,13 @@
 				this.updateState(newState);
 				// collabRemotePatch: a collaborator's edit patched in from the shared doc. It is
 				// already IN the shared doc, so reporting it as a local change would echo it back
-				if (onLocalChange && transaction.docChanged && !transaction.getMeta('collabRemotePatch')) onLocalChange(newState.doc);
+				if (
+					onLocalChange &&
+					transaction.docChanged &&
+					!transaction.getMeta('collabRemotePatch') &&
+					!transaction.getMeta(tableWidthInitialization)
+				)
+					onLocalChange(newState.doc);
 				if (transaction.getMeta('collabRemotePatch')) remotePatches++;
 				if (onSelectionChange && (transaction.selectionSet || transaction.docChanged)) onSelectionChange();
 			}

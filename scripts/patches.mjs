@@ -416,7 +416,42 @@ import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTable
     why: "同步 Typst 表格的可视化控件与文档尺寸",
     file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
     search: "\t\tif (wantsDrag) {\n\t\t\t// mid-drag",
-    replace: "\t\tif (wantsOpen && tracks) {\n\t\t\tapplyWidths(view, node, pos, cols, distribute(tracks, m.total));\n\t\t} else if (wantsDrag) {\n\t\t\t// mid-drag"
+    replace: "\t\tif (wantsOpen && tracks) {\n\t\t\tapplyWidths(view, node, pos, cols, distribute(tracks, m.total), true);\n\t\t} else if (wantsDrag) {\n\t\t\t// mid-drag"
+  },
+  {
+    id: "typst.table-capture-layout-meta",
+    why: "区分表格初次布局与可保存的表格编辑",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "const key = new PluginKey('captureColumnWidths');\n\n/** the grid width of a table: its widest row, spans counted. */",
+    replace: "const key = new PluginKey('captureColumnWidths');\nexport const tableWidthInitialization = 'tableWidthInitialization';\n\n/** the grid width of a table: its widest row, spans counted. */"
+  },
+  {
+    id: "typst.table-capture-layout-arg",
+    why: "表格载入的宽度计算只更改可视化布局",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "function applyWidths(view: EditorView, table: Node, pos: number, cols: number, widths: (number | null)[]): boolean {",
+    replace: "function applyWidths(view: EditorView, table: Node, pos: number, cols: number, widths: (number | null)[], initializing = false): boolean {"
+  },
+  {
+    id: "typst.table-capture-layout-dispatch",
+    why: "标记只为显示而初始化的表格像素宽度",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "\tif (changed) view.dispatch(tr.setMeta('addToHistory', false));",
+    replace: "\tif (changed) {\n\t\tif (initializing) tr.setMeta(tableWidthInitialization, true);\n\t\tview.dispatch(tr.setMeta('addToHistory', false));\n\t}"
+  },
+  {
+    id: "typst.table-capture-layout-import",
+    why: "读取仅用于显示的表格初始化标记",
+    file: `${APP}/lib/languages/typst/visual/TypstEditorView.svelte`,
+    search: "\timport { padTablesInState } from '$lib/editor/visual/padTables';\n\timport { isTypstLargeDocument } from './largeDocument';",
+    replace: "\timport { padTablesInState } from '$lib/editor/visual/padTables';\n\timport { tableWidthInitialization } from '$lib/editor/visual/extensions/table/captureColumnWidths';\n\timport { isTypstLargeDocument } from './largeDocument';"
+  },
+  {
+    id: "typst.table-capture-layout-no-save",
+    why: "进入可视化时不将已有表格的像素宽度写回源码",
+    file: `${APP}/lib/languages/typst/visual/TypstEditorView.svelte`,
+    search: "if (onLocalChange && transaction.docChanged && !transaction.getMeta('collabRemotePatch')) onLocalChange(newState.doc);",
+    replace: "if (\n\t\t\t\t\tonLocalChange &&\n\t\t\t\t\ttransaction.docChanged &&\n\t\t\t\t\t!transaction.getMeta('collabRemotePatch') &&\n\t\t\t\t\t!transaction.getMeta(tableWidthInitialization)\n\t\t\t\t)\n\t\t\t\t\tonLocalChange(newState.doc);"
   },
   {
     id: "typst.table-capture-snap",
