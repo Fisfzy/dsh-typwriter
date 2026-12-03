@@ -34,6 +34,9 @@ function fixture(source: string, text = 'Alpha') {
 		cursor() {
 			state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, from)));
 		},
+		selectAll() {
+			state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, state.doc.content.size - 1)));
+		},
 		type(text: string) {
 			state = state.apply(state.tr.insertText(text));
 		},
@@ -135,6 +138,9 @@ describe('Word-style Typst formatting', () => {
 		expect(f.run(setTextSetting('size', '12pt); evil()'))).toBe(false);
 		expect(f.source()).toBe('Alpha beta.\n');
 		const mixed = fixture('#text(font: "Arial")[Alpha] beta.\n', 'Alpha');
+		expect(activeTextSetting(mixed.state, 'font')).toBe('Arial');
+		mixed.selectAll();
+		expect(activeTextSetting(mixed.state, 'font')).toBe('');
 		expect(activeTextSetting(mixed.state, 'size')).toBe('');
 	});
 
