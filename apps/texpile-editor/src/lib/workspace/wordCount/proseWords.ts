@@ -26,7 +26,9 @@ export function tallyTotal(t: WordTally): number {
 type Part = Exclude<keyof WordTally, 'body'>;
 type Region = { from: number; to: number; part: Part };
 
-const WORD = /\S+/g;
+const RUN = /\S+/g;
+// Chinese and Japanese write without spaces: each character is a word, as word processors count them
+const WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu;
 const HAS_LETTER = /[\p{L}\p{N}]/u;
 
 /** `text` keeps the source's offsets, so the regions still line up */
@@ -54,8 +56,8 @@ export function countProse(text: string): ProseCount {
 	let words = 0;
 	let characters = 0;
 	let gaps = 0;
-	for (const w of text.matchAll(WORD)) {
-		if (HAS_LETTER.test(w[0])) words++;
+	for (const w of text.matchAll(WORD)) if (HAS_LETTER.test(w[0])) words++;
+	for (const w of text.matchAll(RUN)) {
 		if (characters) gaps++;
 		characters += w[0].length;
 	}
