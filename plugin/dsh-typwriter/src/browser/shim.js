@@ -519,11 +519,10 @@
     );
   }
 
-  // 保存 PDF 后的一句反馈：Texpile 的 savePdfBytes 没有返回值消费方，桌面版靠系统对话框说话，
-  // 插件版回落写盘时需要一个「存哪了」的提示，所以自己画一个 3 秒消失的 toast。
-  function pdfToast(text) {
+  function showToast(text) {
     try {
       var el = document.createElement('div');
+      el.setAttribute('role', 'status');
       el.textContent = text;
       el.style.cssText =
         'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483647;' +
@@ -537,6 +536,17 @@
     } catch {
       /* 没有 body 就算了 */
     }
+  }
+
+  function showNewWindowUnavailable() {
+    var messages = {
+      en: 'Opening a new Typwriter window is not supported in DSH. Use File → Open Folder instead.',
+      'zh-Hans': 'DSH 不支持打开新的写作台窗口。请使用「文件 → 打开文件夹」。',
+      'zh-Hant': 'DSH 不支援開啟新的寫作台視窗。請使用「檔案 → 開啟資料夾」。',
+      de: 'DSH unterstützt keine neuen Typwriter-Fenster. Verwenden Sie stattdessen „Datei → Ordner öffnen“.',
+      'pt-BR': 'O DSH não permite abrir uma nova janela do Typwriter. Use Arquivo → Abrir pasta.'
+    };
+    showToast(messages[document.documentElement.lang] || messages.en);
   }
 
   // ================= window.texpileNative =================
@@ -617,9 +627,11 @@
     },
     setNativeAppearance: function () {},
     newWindow: function () {
+      showNewWindowUnavailable();
       return Promise.resolve();
     },
     openFolderNewWindow: function () {
+      showNewWindowUnavailable();
       return Promise.resolve(null);
     },
     revealItem: function (path) {
@@ -674,7 +686,7 @@
           var writable = await handle.createWritable();
           await writable.write(data);
           await writable.close();
-          pdfToast('已保存：' + handle.name);
+          showToast('已保存：' + handle.name);
           return { saved: true, path: handle.name };
         }
       } catch (e) {
@@ -687,7 +699,7 @@
           return null;
         });
         if (out && out.saved) {
-          pdfToast('已保存到 ' + out.path);
+          showToast('已保存到 ' + out.path);
           return out;
         }
         return { saved: false, error: (out && out.error) || 'HTTP ' + res.status };
