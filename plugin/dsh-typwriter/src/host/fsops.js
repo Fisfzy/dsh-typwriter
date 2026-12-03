@@ -117,8 +117,8 @@ export async function fsWrite(path, content) {
 }
 
 export async function fsWriteBinary(path, bytes) {
+  const buf = typeof bytes?.base64 === 'string' ? Buffer.from(bytes.base64, 'base64') : Buffer.from(bytes);
   await mkdir(dirname(path), { recursive: true });
-  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
   await writeFile(path, buf);
   return { ok: true };
 }

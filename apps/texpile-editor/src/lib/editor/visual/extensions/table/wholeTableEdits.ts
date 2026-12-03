@@ -1,7 +1,8 @@
 // A deletion or typing that crosses a table's edge into its cells takes the whole table, caption and all, as it takes a
 // figure. ProseMirror cannot cut a table in half: from a list into a cell it throws, and from a caption
 // past the grid it leaves a table with no cells, which reopens as raw source.
-import { Plugin, TextSelection } from 'prosemirror-state';
+import { Plugin, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
+import { deleteTable, findTable } from 'prosemirror-tables';
 import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
 
@@ -56,6 +57,15 @@ export function acrossTables(doc: PMNode, from: number, to: number): { from: num
 function selected(view: EditorView): { from: number; to: number } | null {
 	const sel = view.state.selection;
 	return sel instanceof TextSelection ? acrossTables(view.state.doc, sel.from, sel.to) : null;
+}
+
+export function deleteWholeTable(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
+	const table = findTable(state.selection.$anchor);
+	if (!table) return false;
+	const $beforeTable = state.doc.resolve(table.pos);
+	if ($beforeTable.parent.type.name !== 'table_wrapper') return deleteTable(state, dispatch);
+	dispatch?.(state.tr.delete($beforeTable.before(), $beforeTable.after()).scrollIntoView());
+	return true;
 }
 
 export const wholeTableEdits = new Plugin({
