@@ -26,6 +26,7 @@ import { undoVisual, redoVisual } from '$lib/editor/visual/visualUndo';
 import { gapCursorWithArrows } from '$lib/editor/visual/gapArrows';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { tableEditing, goToNextCell } from 'prosemirror-tables';
+import { tableControls } from './table/tableControls.svelte';
 import { wholeTableEdits } from '$lib/editor/visual/extensions/table/wholeTableEdits';
 import { tableArrowEntry } from '$lib/editor/visual/extensions/table/tableArrowEntry';
 import { crossBlockEdits } from '$lib/editor/visual/extensions/crossBlockEdits';
@@ -288,6 +289,7 @@ export function typstEditorPlugins(setup: TypstEditorSetup): Plugin[] {
 		columnResizing({ snap: snapWidthToFr, redistribute: true }),
 		captureColumnWidths,
 		tableEditing(),
+		tableControls,
 		...pluginEditorPlugins('afterTableEditing'),
 		wholeTableEdits,
 		tableArrowEntry,

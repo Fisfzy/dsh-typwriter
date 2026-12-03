@@ -5,6 +5,7 @@
 	import { Settings, AlertCircle } from '@lucide/svelte';
 	import type { Node } from 'prosemirror-model';
 	import TableSettingsPanel from './TableSettingsPanel.svelte';
+	import type { EditorView } from 'prosemirror-view';
 	import { isReadOnly } from '$lib/stores/permissionStore';
 	import { templateFeaturesStore } from '$lib/stores/editorStore';
 	import { m } from '$lib/paraglide/messages';
@@ -25,6 +26,7 @@
 		colspec: string;
 		tableEnv: string;
 		setColspec: (spec: string) => void;
+		typstTable?: { view: EditorView; getPos: () => number | null };
 	};
 
 	let {
@@ -39,7 +41,8 @@
 		setBottomRule,
 		colspec,
 		tableEnv,
-		setColspec
+		setColspec,
+		typstTable
 	}: Props = $props();
 
 	const tableCaptionEnabled = $derived(templateFeaturesStore.current?.tableCaption ?? true);
@@ -116,6 +119,7 @@
 							{colspec}
 							{tableEnv}
 							{setColspec}
+							{typstTable}
 						/>
 					</Popover.Content>
 				</Popover.Positioner>

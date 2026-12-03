@@ -218,6 +218,7 @@ function buildTableWrapperView(
 		setRowRule,
 		setBottomRule,
 		colspec: colspecOf(currentNode),
+		typstTable: dialect === 'typst' ? { view, getPos: getTableAbsPos } : undefined,
 		tableEnv: envOf(currentNode),
 		setColspec
 	});

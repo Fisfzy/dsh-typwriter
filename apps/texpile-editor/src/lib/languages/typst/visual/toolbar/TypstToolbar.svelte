@@ -13,6 +13,7 @@
 	import { typSchema } from '../schema';
 	import StyleList from '$lib/editor/visual/insert/StyleList.svelte';
 	import TypstToolbarTable from './TypstToolbarTable.svelte';
+	import TypstTableControls from './TypstTableControls.svelte';
 	import SupSubDropdown from '$lib/editor/visual/toolbar/SupSubDropdown.svelte';
 	import TextColorDropdown from '$lib/editor/visual/toolbar/TextColorDropdown.svelte';
 	import HighlightDropdown from '$lib/editor/visual/toolbar/HighlightDropdown.svelte';
@@ -180,6 +181,7 @@
 					{@render iconButton(m.toolbar_select_block_aria(), false, selectParentNode, BoxSelect)}
 				{/snippet}
 
+				<TypstTableControls />
 				<ToolbarOverflow
 					gapClass="gap-3 2xl:gap-4"
 					menuLabel={m.toolbar_more_actions_aria()}

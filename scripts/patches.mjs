@@ -356,6 +356,258 @@ import { deleteWholeTable } from '$lib/editor/visual/extensions/table/wholeTable
 
   // ---------- 本地化：Upstream 硬编码英文 ----------
   {
+    id: "typst.table-grid-import",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\timport { m } from '$lib/paraglide/messages';\n\n\tconst MAX = 10;",
+    replace: "\timport { MAX_TABLE_SIZE as MAX, MAX_TABLE_INPUT_SIZE, moveTableSize, validTableDimension } from '../table/tableSize';\n\timport { m } from '$lib/paraglide/messages';"
+  },
+  {
+    id: "typst.table-grid-state",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\tlet rows = $state(2);\n\tlet cols = $state(2);",
+    replace: "\tlet grid: HTMLDivElement;\n\tlet rows = $state<number | undefined>(2);\n\tlet cols = $state<number | undefined>(2);\n\tlet focusRow = $state(2);\n\tlet focusCol = $state(2);"
+  },
+  {
+    id: "typst.table-grid-key",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\tfunction insert(r: number, c: number) {\n\t\tconst view = editorViewStore.current;\n\t\tif (!view) return;",
+    replace: "\tfunction focusSize(row: number, col: number) {\n\t\tgrid?.querySelector<HTMLButtonElement>(`[data-size=\"${row}-${col}\"]`)?.focus();\n\t}\n\n\tfunction openChanged(next: boolean) {\n\t\topen = next;\n\t\tif (next)\n\t\t\trequestAnimationFrame(() => {\n\t\t\t\tif (open) focusSize(focusRow, focusCol);\n\t\t\t});\n\t}\n\n\tfunction moveFocus(event: KeyboardEvent, row: number, col: number) {\n\t\tconst next = moveTableSize(row, col, event.key);\n\t\tif (!next) return;\n\t\tevent.preventDefault();\n\t\tfocusSize(...next);\n\t}\n\n\tfunction insert(r: number | undefined, c: number | undefined) {\n\t\tconst view = editorViewStore.current;\n\t\tif (!view?.editable || !validTableDimension(r) || !validTableDimension(c)) return;"
+  },
+  {
+    id: "typst.table-grid-open",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "onOpenChange={(e) => (open = e.open)}",
+    replace: "onOpenChange={(e) => openChanged(e.open)}"
+  },
+  {
+    id: "typst.table-grid-trigger",
+    why: "让真实插表按钮接收弹出框的键盘事件",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\t<Popover.Trigger>\n\t\t<div class={`toolbarButton ${open ? 'preset-tonal-primary' : 'hover:preset-tonal'}`}>\n\t\t\t<button\n\t\t\t\tclass=\"flex items-center p-1\"\n\t\t\t\taria-label={m.tbar_insert_table_aria()}\n\t\t\t\tuse:tip={m.tbar_insert_table_aria()}\n\t\t\t\tonmousedown={preventFocusLoss}\n\t\t\t>\n\t\t\t\t<TableIcon class=\"h-5 w-5\" />\n\t\t\t</button>\n\t\t</div>\n\t</Popover.Trigger>",
+    replace: "\t<Popover.Trigger>\n\t\t{#snippet element(attrs)}\n\t\t\t<button\n\t\t\t\t{...attrs}\n\t\t\t\tclass={`toolbarButton flex items-center p-1 ${open ? 'preset-tonal-primary' : 'hover:preset-tonal'}`}\n\t\t\t\taria-label={m.tbar_insert_table_aria()}\n\t\t\t\tuse:tip={m.tbar_insert_table_aria()}\n\t\t\t\tonmousedown={preventFocusLoss}\n\t\t\t>\n\t\t\t\t<TableIcon class=\"h-5 w-5\" />\n\t\t\t</button>\n\t\t{/snippet}\n\t</Popover.Trigger>"
+  },
+  {
+    id: "typst.table-grid-pane",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\t\t\t\t<div role=\"presentation\" onmousedown={preventFocusLoss}>\n\t\t\t\t\t<p class=\"mb-2 text-center text-sm\">{rows}x{cols}</p>\n\t\t\t\t\t<div class=\"mb-3 grid grid-cols-10 gap-1\">",
+    replace: "\t\t\t\t<div>\n\t\t\t\t\t<p class=\"mb-2 text-center text-sm\">{rows ?? '–'} × {cols ?? '–'}</p>\n\t\t\t\t\t<div class=\"mb-3 grid grid-cols-10 gap-1\" role=\"group\" aria-label={m.tbar_insert_table_aria()} bind:this={grid}>"
+  },
+  {
+    id: "typst.table-grid-buttons",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\t\t\t\t\t\t\t\tclass:bg-surface-200-800={!(cell.row <= rows && cell.col <= cols)}\n\t\t\t\t\t\t\t\tclass:bg-blue={cell.row <= rows && cell.col <= cols}\n\t\t\t\t\t\t\t\ttabindex=\"-1\"\n\t\t\t\t\t\t\t\tonmouseenter={() => {\n\t\t\t\t\t\t\t\t\trows = cell.row;\n\t\t\t\t\t\t\t\t\tcols = cell.col;\n\t\t\t\t\t\t\t\t}}\n\t\t\t\t\t\t\t\tonfocus={() => {\n\t\t\t\t\t\t\t\t\trows = cell.row;\n\t\t\t\t\t\t\t\t\tcols = cell.col;\n\t\t\t\t\t\t\t\t}}",
+    replace: "\t\t\t\t\t\t\t\tclass:bg-surface-200-800={!(cell.row <= (rows ?? 0) && cell.col <= (cols ?? 0))}\n\t\t\t\t\t\t\t\tclass:bg-blue={cell.row <= (rows ?? 0) && cell.col <= (cols ?? 0)}\n\t\t\t\t\t\t\t\tdata-size={`${cell.row}-${cell.col}`}\n\t\t\t\t\t\t\t\ttabindex={cell.row === focusRow && cell.col === focusCol ? 0 : -1}\n\t\t\t\t\t\t\t\tonmouseenter={() => {\n\t\t\t\t\t\t\t\t\trows = cell.row;\n\t\t\t\t\t\t\t\t\tcols = cell.col;\n\t\t\t\t\t\t\t\t}}\n\t\t\t\t\t\t\t\tonfocus={() => {\n\t\t\t\t\t\t\t\t\tfocusRow = rows = cell.row;\n\t\t\t\t\t\t\t\t\tfocusCol = cols = cell.col;\n\t\t\t\t\t\t\t\t}}\n\t\t\t\t\t\t\t\tonkeydown={(e) => moveFocus(e, cell.row, cell.col)}"
+  },
+  {
+    id: "typst.table-grid-numeric",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbarTable.svelte`,
+    search: "\t\t\t\t\t</div>\n\n\t\t\t\t\t<div class=\"space-y-1.5\">\n\t\t\t\t\t\t<Switch",
+    replace: "\t\t\t\t\t</div>\n\n\t\t\t\t\t<form\n\t\t\t\t\t\tclass=\"mb-3 flex items-end gap-2\"\n\t\t\t\t\t\tonsubmit={(e) => {\n\t\t\t\t\t\t\te.preventDefault();\n\t\t\t\t\t\t\tinsert(rows, cols);\n\t\t\t\t\t\t}}\n\t\t\t\t\t>\n\t\t\t\t\t\t<label class=\"text-xs\">\n\t\t\t\t\t\t\t{m.typst_table_rows()}\n\t\t\t\t\t\t\t<input class=\"input block w-14 px-1.5 py-0.5\" type=\"number\" min=\"1\" max={MAX_TABLE_INPUT_SIZE} bind:value={rows} required />\n\t\t\t\t\t\t</label>\n\t\t\t\t\t\t<label class=\"text-xs\">\n\t\t\t\t\t\t\t{m.typst_table_columns()}\n\t\t\t\t\t\t\t<input class=\"input block w-14 px-1.5 py-0.5\" type=\"number\" min=\"1\" max={MAX_TABLE_INPUT_SIZE} bind:value={cols} required />\n\t\t\t\t\t\t</label>\n\t\t\t\t\t\t<button\n\t\t\t\t\t\t\ttype=\"submit\"\n\t\t\t\t\t\t\tclass=\"btn preset-filled-primary-500 text-xs\"\n\t\t\t\t\t\t\tdisabled={!validTableDimension(rows) || !validTableDimension(cols)}\n\t\t\t\t\t\t>\n\t\t\t\t\t\t\t{m.tbar_insert_table_aria()}\n\t\t\t\t\t\t</button>\n\t\t\t\t\t</form>\n\n\t\t\t\t\t<div class=\"space-y-1.5\">\n\t\t\t\t\t\t<Switch"
+  },
+  {
+    id: "typst.table-capture-open",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "\t\tif (wantsDrag) {\n\t\t\t// mid-drag",
+    replace: "\t\tif (wantsOpen && tracks) {\n\t\t\tapplyWidths(view, node, pos, cols, distribute(tracks, m.total));\n\t\t} else if (wantsDrag) {\n\t\t\t// mid-drag"
+  },
+  {
+    id: "typst.table-capture-snap",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "\t\t\tapplyWidths(view, node, pos, cols, distribute(snapped, m.total));\n\t\t} else {\n\t\t\tapplyWidths(view, node, pos, cols, distribute(tracks!, m.total));\n\t\t}",
+    replace: "\t\t\tapplyWidths(view, node, pos, cols, distribute(snapped, m.total));\n\t\t}"
+  },
+  {
+    id: "typst.table-capture-mixed",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "\t\tconst tracks = sized === 0 ? parseTracks(node.attrs.colspec, cols) : null;\n\t\tconst wantsOpen = sized === 0 && !!tracks && !tracks.every((t) => t.kind === 'auto');\n\t\tconst partlySized = sized > 0 && bare > 0;",
+    replace: "\t\tconst tracks = parseTracks(node.attrs.colspec, cols);\n\t\tconst wantsOpen = sized === 0 && !!tracks && !tracks.every((t) => t.kind === 'auto');\n\t\tconst expectedAuto = tracks?.some((t) => t.kind === 'auto') && tracks.some((t) => t.kind !== 'auto');\n\t\tconst partlySized = sized > 0 && bare > 0 && !expectedAuto;"
+  },
+  {
+    id: "typst.table-capture-mixed-layout",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/editor/visual/extensions/table/captureColumnWidths.ts`,
+    search: "\t\tconst wantsDrag = partlySized || overflowBy(m.widths, m.total) > 2;",
+    replace: "\t\tconst wantsDrag = partlySized || (!expectedAuto && overflowBy(m.widths, m.total) > 2);"
+  },
+  {
+    id: "typst.table-props-TableWrapperComponent",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/editor/visual/extensions/table/TableWrapperComponent.svelte`,
+    search: "\t\ttableEnv,\n\t\tsetColspec\n\t}: Props = $props();",
+    replace: "\t\ttableEnv,\n\t\tsetColspec,\n\t\ttypstTable\n\t}: Props = $props();"
+  },
+  {
+    id: "typst.table-props-TableSettingsPanel",
+    why: "同步 Typst 表格的可视化控件与文档尺寸",
+    file: `${APP}/lib/editor/visual/extensions/table/TableSettingsPanel.svelte`,
+    search: "\t\ttableEnv,\n\t\tsetColspec\n\t}: Props = $props();",
+    replace: "\t\ttableEnv,\n\t\tsetColspec,\n\t\ttypstTable\n\t}: Props = $props();"
+  },
+  {
+    id: "typst.table-locale-en",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/../messages/en.json`,
+    search: "\t\"tbar_insert_table_aria\": \"Insert table\",\n\t\"tbar_insert_table_size_aria\"",
+    replace: "\t\"tbar_insert_table_aria\": \"Insert table\",\n\t\"typst_table_controls\": \"Table controls\",\n\t\"typst_table_rows\": \"Rows\",\n\t\"typst_table_columns\": \"Columns\",\n\t\"typst_table_column_alignment\": \"Column {index} alignment\",\n\t\"typst_table_auto\": \"Auto\",\n\t\"typst_table_align_start\": \"Start\",\n\t\"typst_table_align_end\": \"End\",\n\t\"typst_table_alignment_source_hint\": \"This alignment uses a Typst expression. Edit it in source mode.\",\n\t\"tbar_insert_table_size_aria\""
+  },
+  {
+    id: "typst.table-locale-zh-Hans",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/../messages/zh-Hans.json`,
+    search: "\t\"tbar_insert_table_aria\": \"插入表格\",\n\t\"tbar_insert_table_size_aria\"",
+    replace: "\t\"tbar_insert_table_aria\": \"插入表格\",\n\t\"typst_table_controls\": \"表格操作\",\n\t\"typst_table_rows\": \"行数\",\n\t\"typst_table_columns\": \"列数\",\n\t\"typst_table_column_alignment\": \"第 {index} 列对齐方式\",\n\t\"typst_table_auto\": \"自动\",\n\t\"typst_table_align_start\": \"起始端\",\n\t\"typst_table_align_end\": \"末尾端\",\n\t\"typst_table_alignment_source_hint\": \"此对齐方式使用 Typst 表达式，请在源码模式中编辑。\",\n\t\"tbar_insert_table_size_aria\""
+  },
+  {
+    id: "typst.table-locale-zh-Hant",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/../messages/zh-Hant.json`,
+    search: "\t\"tbar_insert_table_aria\": \"插入表格\",\n\t\"tbar_insert_table_size_aria\"",
+    replace: "\t\"tbar_insert_table_aria\": \"插入表格\",\n\t\"typst_table_controls\": \"表格操作\",\n\t\"typst_table_rows\": \"列數\",\n\t\"typst_table_columns\": \"欄數\",\n\t\"typst_table_column_alignment\": \"第 {index} 欄對齊方式\",\n\t\"typst_table_auto\": \"自動\",\n\t\"typst_table_align_start\": \"起始端\",\n\t\"typst_table_align_end\": \"末尾端\",\n\t\"typst_table_alignment_source_hint\": \"此對齊方式使用 Typst 運算式，請在原始碼模式中編輯。\",\n\t\"tbar_insert_table_size_aria\""
+  },
+  {
+    id: "typst.table-locale-de",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/../messages/de.json`,
+    search: "\t\"tbar_insert_table_aria\": \"Tabelle einfügen\",\n\t\"tbar_insert_table_size_aria\"",
+    replace: "\t\"tbar_insert_table_aria\": \"Tabelle einfügen\",\n\t\"typst_table_controls\": \"Tabellenaktionen\",\n\t\"typst_table_rows\": \"Zeilen\",\n\t\"typst_table_columns\": \"Spalten\",\n\t\"typst_table_column_alignment\": \"Ausrichtung der Spalte {index}\",\n\t\"typst_table_auto\": \"Automatisch\",\n\t\"typst_table_align_start\": \"Anfang\",\n\t\"typst_table_align_end\": \"Ende\",\n\t\"typst_table_alignment_source_hint\": \"Diese Ausrichtung verwendet einen Typst-Ausdruck. Bearbeite ihn im Quelltextmodus.\",\n\t\"tbar_insert_table_size_aria\""
+  },
+  {
+    id: "typst.table-locale-pt-BR",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/../messages/pt-BR.json`,
+    search: "\t\"tbar_insert_table_aria\": \"Inserir tabela\",\n\t\"tbar_insert_table_size_aria\"",
+    replace: "\t\"tbar_insert_table_aria\": \"Inserir tabela\",\n\t\"typst_table_controls\": \"Ações da tabela\",\n\t\"typst_table_rows\": \"Linhas\",\n\t\"typst_table_columns\": \"Colunas\",\n\t\"typst_table_column_alignment\": \"Alinhamento da coluna {index}\",\n\t\"typst_table_auto\": \"Automático\",\n\t\"typst_table_align_start\": \"Início\",\n\t\"typst_table_align_end\": \"Fim\",\n\t\"typst_table_alignment_source_hint\": \"Este alinhamento usa uma expressão Typst. Edite-a no modo de código-fonte.\",\n\t\"tbar_insert_table_size_aria\""
+  },
+  {
+    id: "typst.table-plugin-import",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/languages/typst/visual/typstEditorSetup.ts`,
+    search: "import { tableEditing, goToNextCell } from 'prosemirror-tables';\nimport { wholeTableEdits",
+    replace: "import { tableEditing, goToNextCell } from 'prosemirror-tables';\nimport { tableControls } from './table/tableControls.svelte';\nimport { wholeTableEdits"
+  },
+  {
+    id: "typst.table-plugin",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/languages/typst/visual/typstEditorSetup.ts`,
+    search: "\t\tcaptureColumnWidths,\n\t\ttableEditing(),\n\t\t...pluginEditorPlugins",
+    replace: "\t\tcaptureColumnWidths,\n\t\ttableEditing(),\n\t\ttableControls,\n\t\t...pluginEditorPlugins"
+  },
+  {
+    id: "typst.table-toolbar-import",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbar.svelte`,
+    search: "import TypstToolbarTable from './TypstToolbarTable.svelte';\n\timport SupSubDropdown",
+    replace: "import TypstToolbarTable from './TypstToolbarTable.svelte';\n\timport TypstTableControls from './TypstTableControls.svelte';\n\timport SupSubDropdown"
+  },
+  {
+    id: "typst.table-toolbar-visible",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/languages/typst/visual/toolbar/TypstToolbar.svelte`,
+    search: "selectParentNode, BoxSelect)}\n\t\t\t\t{/snippet}\n\n\t\t\t\t<ToolbarOverflow",
+    replace: "selectParentNode, BoxSelect)}\n\t\t\t\t{/snippet}\n\n\t\t\t\t<TypstTableControls />\n\t\t\t\t<ToolbarOverflow"
+  },
+  {
+    id: "typst.table-serialize-import",
+    why: "通过核心入口使用列数解析",
+    file: `${APP}/lib/languages/typst/visual/plugins/table/save/tableSerializer.ts`,
+    search: "import {\n\tdistribute,\n\thashedCode,",
+    replace: "import {\n\tcolumnSpecCount,\n\tdistribute,\n\thashedCode,"
+  },
+  {
+    id: "typst.table-core-columns",
+    why: "通过核心入口共享列数解析",
+    file: `${APP}/lib/languages/typst/visual/core/document.ts`,
+    search: "export { distribute, parseTracks, toFrTracks } from '../serialize/tracks';\nexport { dedentAfterFirstLine,",
+    replace: "export { distribute, parseTracks, toFrTracks } from '../serialize/tracks';\nexport { columnSpecCount } from '../table/tableColumns';\nexport { dedentAfterFirstLine,"
+  },
+  {
+    id: "typst.table-serialize-raw",
+    why: "保留复杂列宽表达式",
+    file: `${APP}/lib/languages/typst/visual/plugins/table/save/tableSerializer.ts`,
+    search: "\tif (/^\\d+$/.test(spec) && Number(spec) === cols) return spec;\n\tif (spec.startsWith('(') && spec.endsWith(')') && !/[()]/.test(spec.slice(1, -1))) {\n\t\tif (\n\t\t\tspec\n\t\t\t\t.slice(1, -1)\n\t\t\t\t.split(',')\n\t\t\t\t.filter((s) => s.trim()).length === cols\n\t\t)\n\t\t\treturn spec;\n\t}\n\treturn String(cols);",
+    replace: "\treturn columnSpecCount(spec) === cols ? spec : String(cols);"
+  },
+  {
+    id: "typst.table-current-spec",
+    why: "向表格控件提供当前列宽",
+    file: `${APP}/lib/languages/typst/visual/plugins/table/save/tableSerializer.ts`,
+    search: "return dragged ?? colspecFor(node.attrs.colspec, cols);\n}\n\n// verbatim align:, under",
+    replace: "return dragged ?? colspecFor(node.attrs.colspec, cols);\n}\n\nexport function tableColumnSpec(node: Node): string {\n\tconst rows = tableRows(node);\n\treturn columnsOf(node, rows, gridWidth(rows));\n}\n\n// verbatim align:, under"
+  },
+  {
+    id: "typst.table-current-spec-entry",
+    why: "通过 Typst 文档插件入口提供当前表格列宽",
+    file: `${APP}/lib/languages/typst/visual/typstDocumentPlugins.ts`,
+    search: "import { tableDocument } from './plugins/table/document';\nimport { termDocument }",
+    replace: "import { tableDocument } from './plugins/table/document';\nexport { tableColumnSpec } from './plugins/table/save/tableSerializer';\nimport { termDocument }"
+  },
+  {
+    id: "typst.table-caption-view",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/tableWrapperView.svelte.ts`,
+    search: "\t\tcolspec: colspecOf(currentNode),\n\t\ttableEnv:",
+    replace: "\t\tcolspec: colspecOf(currentNode),\n\t\ttypstTable: dialect === 'typst' ? { view, getPos: getTableAbsPos } : undefined,\n\t\ttableEnv:"
+  },
+  {
+    id: "typst.table-caption-panel-props",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/TableWrapperComponent.svelte`,
+    search: "import TableSettingsPanel from './TableSettingsPanel.svelte';\n\timport { isReadOnly",
+    replace: "import TableSettingsPanel from './TableSettingsPanel.svelte';\n\timport type { EditorView } from 'prosemirror-view';\n\timport { isReadOnly"
+  },
+  {
+    id: "typst.table-caption-props",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/TableWrapperComponent.svelte`,
+    search: "\t\tsetColspec: (spec: string) => void;\n\t};",
+    replace: "\t\tsetColspec: (spec: string) => void;\n\t\ttypstTable?: { view: EditorView; getPos: () => number | null };\n\t};"
+  },
+  {
+    id: "typst.table-caption-forward",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/TableWrapperComponent.svelte`,
+    search: "\t\t\t\t\t\t\t{setColspec}\n\t\t\t\t\t\t/>",
+    replace: "\t\t\t\t\t\t\t{setColspec}\n\t\t\t\t\t\t\t{typstTable}\n\t\t\t\t\t\t/>"
+  },
+  {
+    id: "typst.table-caption-column-import",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/TableSettingsPanel.svelte`,
+    search: "\timport TableAdvancedSection from './TableAdvancedSection.svelte';\n\timport { templateFeaturesStore",
+    replace: "\timport TableAdvancedSection from './TableAdvancedSection.svelte';\n\timport type { EditorView } from 'prosemirror-view';\n\timport TypstTableColumns from '$lib/languages/typst/visual/toolbar/TypstTableColumns.svelte';\n\timport { templateFeaturesStore"
+  },
+  {
+    id: "typst.table-caption-column-props",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/TableSettingsPanel.svelte`,
+    search: "\t\tsetColspec: (spec: string) => void;\n\t};",
+    replace: "\t\tsetColspec: (spec: string) => void;\n\t\ttypstTable?: { view: EditorView; getPos: () => number | null };\n\t};"
+  },
+  {
+    id: "typst.table-caption-inner-node",
+    why: "从标题包装节点获取实际表格",
+    file: `${APP}/lib/editor/visual/extensions/table/TableSettingsPanel.svelte`,
+    search: "\tconst colModel = $derived(parseColspec(effectiveColspec));\n\tconst verticalLines",
+    replace: "\tconst colModel = $derived(parseColspec(effectiveColspec));\n\tconst table = $derived(node.children.find((child) => child.type.spec.tableRole === 'table'));\n\tconst verticalLines"
+  },
+  {
+    id: "typst.table-caption-column-content",
+    why: "为 Typst 可视化表格提供列宽、对齐、键盘插入及行列操作",
+    file: `${APP}/lib/editor/visual/extensions/table/TableSettingsPanel.svelte`,
+    search: "<div class=\"settings-content\">\n\t{#if dialect === 'latex' &&",
+    replace: "<div class=\"settings-content\">\n\t{#if dialect === 'typst' && table && typstTable}\n\t\t<div class=\"settings-row\">\n\t\t\t<TypstTableColumns node={table} view={typstTable.view} getPos={typstTable.getPos} />\n\t\t\t<hr class=\"border-surface-200-800 mt-3\" />\n\t\t</div>\n\t{:else if dialect === 'latex' &&"
+  },
+  {
     id: "i18n.more-actions",
     why: "预览工具栏『…』的提示改成中文",
     file: `${APP}/lib/preview/PreviewToolbar.svelte`,
