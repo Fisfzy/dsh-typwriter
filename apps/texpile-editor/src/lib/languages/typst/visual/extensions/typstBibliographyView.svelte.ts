@@ -8,6 +8,9 @@ import { NodeSelection } from 'prosemirror-state';
 import BibliographyView from '$lib/editor/visual/extensions/bibliography/BibliographyView.svelte';
 import { namedArg, readTypstCall, typstSyntax, type TypstCall } from '../core/reading/typstCall';
 import { unquoted } from '../../syntax/typstCalls';
+import { declaredLanguage, type DeclaredLanguage } from '$lib/editor/declaredLanguage';
+import { mainFileLanguage } from '$lib/editor/spellcheck/languages/spellingLanguage.svelte';
+import { typstBibliographyTitle } from './typstBibliographyTitle';
 
 // the call the chip opens with; a label after it (`#bibliography(..) <refs>`) is the chip's own
 function bibliographyCall(text: string): TypstCall | null {
@@ -23,11 +26,20 @@ export function isTypstBibliography(text: string): boolean {
 	return bibliographyCall(text) !== null;
 }
 
-/** The heading from `title: "..."`, or the default typst uses. */
-function typBibHeading(text: string): string {
+/** the file's own `#set text(lang: ..)`, else its main file's */
+export function documentLanguage(doc: Node): DeclaredLanguage | undefined {
+	const rules: string[] = [];
+	doc.forEach((child) => {
+		if (child.type.name === 'raw_latex' && child.textContent.startsWith('#set')) rules.push(child.textContent);
+	});
+	return (rules.length ? declaredLanguage(rules.join('\n')) : undefined) ?? mainFileLanguage.current;
+}
+
+/** The heading from `title: "..."`, or the default typst uses in the document's language. */
+export function typBibHeading(text: string, language: DeclaredLanguage | undefined): string {
 	const call = bibliographyCall(text);
 	const title = call && namedArg(call, 'title');
-	return title?.kind === 'Str' ? unquoted(title.value) : 'Bibliography';
+	return title?.kind === 'Str' ? unquoted(title.value) : typstBibliographyTitle(language);
 }
 
 export class TypstBibliographyView implements NodeView {
@@ -40,7 +52,7 @@ export class TypstBibliographyView implements NodeView {
 	constructor(node: Node, view: EditorView, getPos: () => number) {
 		this.view = view;
 		this.getPos = getPos;
-		this.props.heading = typBibHeading(node.textContent);
+		this.props.heading = typBibHeading(node.textContent, documentLanguage(this.view.state.doc));
 
 		const el = document.createElement('div');
 		el.className = 'latex-bibliography';
@@ -58,7 +70,7 @@ export class TypstBibliographyView implements NodeView {
 
 	update(node: Node): boolean {
 		if (!isTypstBibliography(node.textContent)) return false;
-		this.props.heading = typBibHeading(node.textContent);
+		this.props.heading = typBibHeading(node.textContent, documentLanguage(this.view.state.doc));
 		return true;
 	}
 	selectNode() {
