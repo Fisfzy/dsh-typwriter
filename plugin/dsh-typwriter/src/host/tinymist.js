@@ -34,6 +34,11 @@ export function targetFor(platform = process.platform, arch = process.arch) {
 	return TARGETS[`${platform}-${arch}`] ?? null;
 }
 
+export function typstArchiveFor(target) {
+	const triple = target.triple.replace(/-linux-gnu$/, '-linux-musl');
+	return { triple, ext: target.kind === 'zip' ? '.zip' : '.tar.xz' };
+}
+
 /** GitHub release 的 asset 清单（一次安装只问一次；限流时退回按名字直接拼） */
 const releaseAssets = new Map();
 async function assetsOf(repo, tag) {
@@ -153,7 +158,7 @@ function downloadViaCurl(url, dest, { signal, onProgress, total }) {
 	});
 }
 
-/** 用系统 tar 解包：Windows 10+ 的 bsdtar 能读 zip，GNU tar / bsdtar 都能读 tar.gz */
+/** 用系统 tar 解包：Windows 10+ 的 bsdtar 能读 zip，GNU tar / bsdtar 都能读 tar.gz 和 tar.xz */
 function untar(archive, dir) {
 	return new Promise((resolve, reject) => {
 		const child = spawn('tar', ['-xf', archive, '-C', dir], { windowsHide: true });
@@ -299,14 +304,15 @@ export class TinymistInstaller {
 					detail: `tinymist v${TINYMIST_VERSION} 的发布里没有 ${target.triple} 的包。`
 				});
 			}
-			await this.#place(tinymist, target, target.exe, work, signal);
+			await this.#place(tinymist, target.exe, work, signal);
 
 			// typst CLI：编译走终端里的 `typst compile`，缺了它只有预览能看、编译仍会失败。
 			// 属于尽力而为：失败只记日志，不让整次「安装 tinymist」失败。
 			try {
-				const typst = await this.#asset(TYPST_REPO, TYPST_VERSION, target, target.kind === 'zip' ? '.zip' : '.tar.gz');
-				if (typst) await this.#place(typst, target, target.typstExe, work, signal, true);
-				else this.logger?.write?.(`[tinymist] typst v${TYPST_VERSION} 没有 ${target.triple} 的包，跳过`);
+				const archive = typstArchiveFor(target);
+				const typst = await this.#asset(TYPST_REPO, TYPST_VERSION, archive, archive.ext);
+				if (typst) await this.#place(typst, target.typstExe, work, signal, true);
+				else this.logger?.write?.(`[tinymist] typst v${TYPST_VERSION} 没有 ${archive.triple} 的包，跳过`);
 			} catch (e) {
 				if (e === CANCELLED) throw e;
 				this.logger?.write?.(`[tinymist] typst CLI 安装失败（不影响 tinymist）: ${e.message || e}`);
@@ -354,7 +360,7 @@ export class TinymistInstaller {
 		return pickAsset(assets, target, ext, cliName);
 	}
 
-	async #place(asset, target, exeName, work, signal, quiet = false) {
+	async #place(asset, exeName, work, signal, quiet = false) {
 		const archive = join(work, asset.name);
 		// 次要包（typst CLI）不报进度：一次安装只有一条进度条，两个文件会让它先满再回退
 		const step = (s) => {

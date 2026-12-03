@@ -10,9 +10,9 @@
 // 出片路径跟着项目配置走：.texpile/config.json 的 outputs.pdf，没配才回落到
 // output/<main 名>.pdf（与 buildTypstCommand 同一套约定）。
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
+import { findTinymist, toolEnv } from './programs.js';
 
 /** 一次编译最长等多久（大论文 + 冷启动 + 杀毒软件首扫）；超时按失败处理 */
 const TIMEOUT_MS = 180_000;
@@ -93,12 +93,8 @@ export class TypstProjectCompiler {
   }
 
   #exec(root, main, out) {
-    const exe = join(this.binDir, process.platform === 'win32' ? 'tinymist.exe' : 'tinymist');
-    const command = existsSync(exe) ? exe : 'tinymist';
-    const env = { ...process.env };
-    // 与终端一致：bin/ 前置进 PATH，tinymist 内部再调 typst 时也能找到
-    env.PATH = [this.binDir, env.PATH || env.Path || ''].filter(Boolean).join(delimiter);
-    delete env.Path;
+    const command = findTinymist(this.binDir)?.command ?? 'tinymist';
+    const env = toolEnv(this.binDir);
     return new Promise((resolve) => {
       let output = '';
       let spawned = false;

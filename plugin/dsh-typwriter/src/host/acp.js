@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { findOnPath, toolEnv } from './programs.js';
 import { dshHome } from './state.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.texpile', '.workbuddy', 'out', 'output', '__pycache__']);
@@ -62,25 +63,22 @@ export class AcpHost {
   }
 
   #env() {
-    const env = { ...process.env };
+    if (process.platform !== 'win32') return toolEnv(this.binDir);
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
     const npmDir = join(process.env.APPDATA || '', 'npm');
-    const parts = [
-      ...(this.binDir && existsSync(this.binDir) ? [this.binDir] : []),
-      ...(npmDir && existsSync(npmDir) ? [npmDir] : []),
-      join(sysRoot, 'System32'),
-      env.PATH || env.Path || ''
-    ].filter(Boolean);
-    env.PATH = parts.join(';');
-    delete env.Path;
-    return env;
+    return toolEnv(this.binDir, [
+      ...(existsSync(npmDir) ? [npmDir] : []),
+      join(sysRoot, 'System32')
+    ]);
   }
 
   /** dsh 是否可用（面板的 detect()） */
   detect() {
     const npmDir = join(process.env.APPDATA || '', 'npm');
     const candidates = ['dsh.cmd', 'dsh.exe', 'dsh.ps1'].map((n) => join(npmDir, n));
-    const found = candidates.some((p) => existsSync(p));
+    const found = process.platform === 'win32'
+      ? candidates.some((p) => existsSync(p))
+      : !!findOnPath(this.command, this.#env().PATH);
     return {
       dsh: found,
       // 其余预设我们没有运行时，直接报"没装"，面板会灰掉而不是点了才失败
@@ -232,7 +230,7 @@ export class AcpHost {
         env: this.#env(),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        shell: true // Windows 上 dsh.cmd 要靠 shell 解析
+        shell: process.platform === 'win32' // Windows 上 dsh.cmd 要靠 shell 解析
       });
     } catch (e) {
       this.emit('acp:event', { type: 'state', state: 'failed', detail: String(e?.message || e) });
