@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { toolEnv } from './programs.js';
 
 const EMIT_BUFFER_LIMIT = 200_000;
 
@@ -31,8 +32,7 @@ function resolveShell() {
       return { exe: comspec, name: 'cmd', argv: (cmd) => ['/d', '/s', '/c', cmd] };
     }
   }
-  const sh = process.env.SHELL || '/bin/sh';
-  return { exe: sh, name: 'sh', argv: (cmd) => ['-c', cmd] };
+  return { exe: '/bin/sh', name: 'sh', argv: (cmd) => ['-c', cmd] };
 }
 
 export class Terminals {
@@ -48,24 +48,16 @@ export class Terminals {
   }
 
   #env() {
-    const env = { ...process.env };
     // 宿主自带的 PATH 可能极简（实测不含 System32），把系统目录补回去，
     // 否则 shell 内部的 cmd/powershell 内建之外的命令都找不到
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
-    const sysDirs = [
+    const sysDirs = process.platform === 'win32' ? [
       join(sysRoot, 'System32'),
       join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0'),
       join(sysRoot, 'System32', 'Wbem'),
       sysRoot
-    ].filter((d) => existsSync(d));
-    const parts = [
-      ...(this.binDir && existsSync(this.binDir) ? [this.binDir] : []),
-      ...sysDirs,
-      env.PATH || env.Path || ''
-    ].filter(Boolean);
-    env.PATH = parts.join(';');
-    // Windows 上同时保留 Path 会让某些程序读到旧值，统一成一个
-    delete env.Path;
+    ].filter((d) => existsSync(d)) : [];
+    const env = toolEnv(this.binDir, sysDirs);
     delete env.NoDefaultCurrentDirectoryInExePath;
     return env;
   }
@@ -87,7 +79,7 @@ export class Terminals {
     };
     this.sessions.set(id, session);
     // 给一句"提示符"，终端不会空着
-    const label = dir.replace(/\//g, '\\');
+    const label = process.platform === 'win32' ? dir.replace(/\//g, '\\') : dir;
     this.#write(id, `Typwriter shell (${this.shell.name}) · ${label}\r\n`);
     // shell 名字决定渲染端用哪种 done-sentinel 语法，必须和实际执行器一致
     return { ok: true, shell: this.shell.name };

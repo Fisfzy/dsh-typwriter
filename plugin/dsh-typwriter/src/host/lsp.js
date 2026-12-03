@@ -14,6 +14,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { findTinymist, toolEnv } from './programs.js';
 
 const FRAME_HEADER = /Content-Length:\s*(\d+)/i;
 /** 超过这个长度的客户端消息不再尝试解析（正常 LSP 消息远小于它） */
@@ -155,23 +156,16 @@ export class LspHost {
   }
 
   #exe() {
-    const name = process.platform === 'win32' ? 'tinymist.exe' : 'tinymist';
-    const full = join(this.binDir, name);
-    return existsSync(full) ? full : name;
+    return findTinymist(this.binDir)?.command ?? 'tinymist';
   }
 
   #env() {
-    const env = { ...process.env };
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
-    const parts = [
-      ...(existsSync(this.binDir) ? [this.binDir] : []),
+    const sysDirs = process.platform === 'win32' ? [
       join(sysRoot, 'System32'),
-      join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0'),
-      env.PATH || env.Path || ''
-    ].filter(Boolean);
-    env.PATH = parts.join(';');
-    delete env.Path;
-    return env;
+      join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0')
+    ] : [];
+    return toolEnv(this.binDir, sysDirs);
   }
 
   /** 起一个 server；同一根目录且进程活着就复用（不重启）。

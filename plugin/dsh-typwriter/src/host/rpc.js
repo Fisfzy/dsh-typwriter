@@ -2,9 +2,9 @@
 // 通道名与 electron/preload.ts 里的 ipcRenderer.invoke 通道一一对应，
 // 所以 shim 可以直接把 fn 名字透传过来。
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
-import { access } from 'node:fs/promises';
-import { delimiter, join, resolve } from 'node:path';
+import { constants, existsSync, realpathSync } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import * as fsops from './fsops.js';
 import * as agentlist from './agentlist.js';
 import * as mcplist from './mcplist.js';
@@ -16,6 +16,7 @@ import { TypstProjectCompiler } from './typst-compile.js';
 import { saveFileDialog } from './dialog.js';
 import { dshHome } from './state.js';
 import { preparedPreviewHtml } from './previewPage.js';
+import { findTinymist } from './programs.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -37,14 +38,13 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
   const typstCompiler = new TypstProjectCompiler({ binDir, logger, store });
 
   // 自带 tinymist 的安装器：插件包不再随附 bin/，所以「安装」必须真的能装（issue #22）
+  const tinymistProbes = new Map();
   const tinymist = new TinymistInstaller({
     binDir,
     emit,
     logger,
-    probe: () => tinymistInfo(binDir),
-    forget: () => {
-      tinymistProbe = undefined;
-    }
+    probe: () => tinymistInfo(findTinymist(binDir, true), tinymistProbes),
+    forget: () => tinymistProbes.clear()
   });
 
   // ---- 润色（Refine）：起一个临时 ACP 会话，收完文本就关掉 ----
@@ -148,14 +148,22 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
       const target = String(path || '');
       if (!target) return { ok: false, error: 'missing path' };
       try {
+        let child;
         if (process.platform === 'win32') {
           // /select, 与路径必须是两个 argv 元素；detached 避免拖住宿主
-          spawn('explorer.exe', ['/select,', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+          child = spawn('explorer.exe', ['/select,', target], { detached: true, stdio: 'ignore', windowsHide: true });
         } else if (process.platform === 'darwin') {
-          spawn('open', ['-R', target], { detached: true, stdio: 'ignore' }).unref();
+          child = spawn('open', ['-R', target], { detached: true, stdio: 'ignore' });
         } else {
-          spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).unref();
+          const absolute = resolve(target);
+          const isDirectory = await stat(absolute).then((s) => s.isDirectory(), () => false);
+          child = spawn('xdg-open', [isDirectory ? absolute : dirname(absolute)], { detached: true, stdio: 'ignore' });
         }
+        await new Promise((resolve, reject) => {
+          child.once('spawn', resolve);
+          child.once('error', reject);
+        });
+        child.unref();
         return { ok: true };
       } catch (e) {
         logger?.write?.(`[reveal] ${e?.message || e}`);
@@ -198,7 +206,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // 形状必须与 Texpile 的 TinymistInfo 完全一致：{command, version, typstVersion, source}。
     // 少 version 时 Preferences 会把内置 tinymist 判成「无法运行」，typstVersion/source
     // 缺了则详情行显示 "null (Typst undefined, ...)"——这也是"连不上 tinymist"观感的一部分。
-    'typst:resolve': () => tinymistInfo(binDir),
+    'typst:resolve': () => tinymistInfo(findTinymist(binDir), tinymistProbes),
     // 形状见 app.d.ts 的 ManagedTinymistStatus：{pinned, supported, installed, step}
     'typst:tinymist:status': () => tinymist.status(),
     // 插件包不带 bin/（见 tinymist.js 的头注），这里是真的下载安装：进度走 SSE
@@ -391,26 +399,19 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
   return { call, handlers, SILENT };
 }
 
-/** 在插件 bin 目录里找 tinymist（内置那份） */
-function resolveTinymist(binDir) {
-  const exe = process.platform === 'win32' ? 'tinymist.exe' : 'tinymist';
-  const full = join(binDir, exe);
-  return existsSync(full) ? full : null;
-}
-
-/** tinymist --version 只跑一次：结果缓存在模块里，`source` 是 Texpile 的 TinymistInfo 契约字段。
+/** tinymist --version 只跑一次：结果缓存，`source` 是 Texpile 的 TinymistInfo 契约字段。
  *  必须是异步的：宿主与整个 DSH 共用一条事件循环，同步 spawn 会把面板正要加载的那批静态文件
  *  全卡在后面（杀毒软件第一次扫一个大体积 exe 可能要好几秒）。 */
-let tinymistProbe;
-function tinymistInfo(binDir) {
-  tinymistProbe ??= (async () => {
-    const command = resolveTinymist(binDir);
-    if (!command) return null;
+function tinymistInfo(program, probes) {
+  if (!program) return null;
+  const { command, source } = program;
+  if (probes.has(command)) return probes.get(command);
+  const probe = (async () => {
     let out = '';
     try {
       out = await runVersion(command);
     } catch {
-      /* 版本读不出来也照样能用；下面给 unknown 占位，至少形状是对的 */
+      return null;
     }
     const version =
       /Build Git Describe:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ??
@@ -421,11 +422,11 @@ function tinymistInfo(binDir) {
       command,
       version: version ?? 'unknown',
       typstVersion: typstVersion ?? 'unknown',
-      // 这份 tinymist 是插件自带的（bundled），在 Texpile 的词汇里属于 managed
-      source: 'managed'
+      source
     };
   })();
-  return tinymistProbe;
+  probes.set(command, probe);
+  return probe;
 }
 
 function runVersion(command) {
@@ -447,13 +448,21 @@ function searchDirs(binDir) {
   return out;
 }
 
-const fileExists = (p) => access(p).then(() => true, () => false);
+async function isToolFile(p) {
+  try {
+    if (!(await stat(p)).isFile()) return false;
+    if (process.platform !== 'win32') await access(p, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** 在 PATH 附近找一个可执行文件，返回绝对路径（找不到 null）。目录按顺序、目录内并行，不阻塞事件循环 */
 async function whichProgram(name, binDir) {
   const exts = process.platform === 'win32' ? [`.exe`, `.cmd`, `.bat`, ''] : [''];
   for (const dir of searchDirs(binDir)) {
-    const hits = await Promise.all(exts.map((ext) => fileExists(join(dir, name + ext))));
+    const hits = await Promise.all(exts.map((ext) => isToolFile(join(dir, name + ext))));
     const at = hits.indexOf(true);
     if (at >= 0) return join(dir, name + exts[at]);
   }

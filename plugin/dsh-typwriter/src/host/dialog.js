@@ -4,16 +4,17 @@
 // window.texpileNative.pickExportTarget；插件里没实现它，于是导出按钮一直是灰的。
 // DSH 平台只提供目录选择器（directoryPicker），单文件保存要自己弹系统对话框。
 //
-// Windows 用 PowerShell 的 SaveFileDialog（STA 线程），macOS 用 osascript 的 choose file name，
-// 其它平台返回 null —— 调用方按「不支持/取消」处理，不会假装成功。
+// Windows 用 PowerShell 的 SaveFileDialog，macOS 用 osascript，Linux 用 Zenity 或 KDialog。
 import { spawn } from 'node:child_process';
+import { isAbsolute } from 'node:path';
 
-function run(command, args, env) {
+function run(command, args, env, mergeStderr = true) {
   return new Promise((resolve) => {
     let out = '';
     const child = spawn(command, args, { windowsHide: true, env: { ...process.env, ...env } });
     child.stdout?.on('data', (c) => (out += c));
-    child.stderr?.on('data', (c) => (out += c));
+    if (mergeStderr) child.stderr?.on('data', (c) => (out += c));
+    else child.stderr?.resume();
     child.on('error', () => resolve({ code: -1, out: '' }));
     child.on('close', (code) => resolve({ code: code ?? -1, out }));
   });
@@ -60,7 +61,21 @@ export async function saveFileDialog({ defaultPath = '', title = '保存', exten
     return r.code === 0 && picked ? picked : null;
   }
 
-  // Linux 桌面没有统一约定；导出入口保持不可用，而不是弹一个假的对话框
+  if (process.platform === 'linux') {
+    const name = String(defaultPath || `export.${ext}`);
+    const caption = String(title || '保存');
+    const filter = `${ext.toUpperCase()} (*.${ext})`;
+    let r = await run('zenity', [
+      '--file-selection', '--save', '--confirm-overwrite', `--title=${caption}`, `--filename=${name}`,
+      `--file-filter=${filter} | *.${ext}`, '--file-filter=所有文件 | *'
+    ], undefined, false);
+    if (r.code === -1) {
+      r = await run('kdialog', ['--title', caption, '--getsavefilename', name, `${filter};;所有文件 (*)`], undefined, false);
+    }
+    const picked = r.out.replace(/\n$/, '');
+    return r.code === 0 && isAbsolute(picked) ? picked : null;
+  }
+
   logger?.write?.('[dialog] saveFile unsupported on this platform');
   return null;
 }

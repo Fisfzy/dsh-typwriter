@@ -57,14 +57,15 @@ pnpm install
 pnpm --filter texpile-editor exec vite build --outDir dist-typwriter --base /typwriter/app/
 
 # 2) 拷入插件目录
-cp -r apps/texpile-editor/dist-typwriter/* plugin/dsh-typwriter/app/
+mkdir -p plugin/dsh-typwriter/app
+cp -r apps/texpile-editor/dist-typwriter/. plugin/dsh-typwriter/app/
 
-# 3) 装进某个 DSH profile（以 web 为例；desktop 同理）
-cd ~/.dsh/profiles/web
-echo '"dsh-typwriter": "link:<本仓库路径>/plugin/dsh-typwriter"' >> package.json  # 加入 dependencies
-pnpm install
-# 并把 "dsh-typwriter" 追加到 package.json 的 dsh.profile.bundles 数组，重启 DSH
+# 3) 在仓库根目录装进 DSH 的 web profile 并启动
+dsh plugin --profile web add "link:$PWD/plugin/dsh-typwriter"
+dsh web --host 127.0.0.1 --port 4410 --no-open
 ```
+
+在同一台机器的浏览器打开 DSH 打印的链接，然后从侧栏进入 Typwriter。Linux 可使用 DSH Web；DSH Desktop 0.2.2-rc.5 没有 Linux 版。Linux 的单文件导出对话框需要宿主有图形会话，并安装 Zenity 或 KDialog；「在文件管理器中显示」需要 `xdg-open`。
 
 **工具链**：需要 `typst` 与 `tinymist` 在 PATH 或 `plugin/dsh-typwriter/bin/`（不入库，52 MB + 64 MB，见 [typst releases](https://github.com/typst/typst/releases) / [tinymist releases](https://github.com/Myriad-Dreamin/tinymist/releases)；验证版本 typst 0.15.1 / tinymist 0.15.12）。
 
