@@ -2358,6 +2358,7 @@
 	"agent_panel_starting": "Starting {agent}…",
 	"agent_panel_signed_out": "{agent} is not signed in",
 	"agent_panel_signed_out_note": "Run this in the terminal to sign in.",
+	"agent_panel_sign_in_on_host": "Sign in to your agent on the host machine, then try again.",
 	"agent_panel_missing": "{agent} was not found",
 	"agent_panel_missing_note": "Install it, or add its folder under Toolchain › Folders.",
 	"agent_panel_unset": "Choose an agent",

@@ -2358,6 +2358,7 @@
 	"agent_panel_starting": "{agent} wird gestartet…",
 	"agent_panel_signed_out": "{agent} ist nicht angemeldet",
 	"agent_panel_signed_out_note": "Führe dies im Terminal aus, um dich anzumelden.",
+	"agent_panel_sign_in_on_host": "Melde dich auf dem Host beim Agenten an und versuche es erneut.",
 	"agent_panel_missing": "{agent} wurde nicht gefunden",
 	"agent_panel_missing_note": "Installiere ihn oder füge seinen Ordner unter Werkzeuge › Ordner hinzu.",
 	"agent_panel_unset": "Wähle einen Agenten",

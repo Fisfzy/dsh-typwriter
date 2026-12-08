@@ -2347,6 +2347,7 @@
 	"agent_panel_starting": "Iniciando o {agent}…",
 	"agent_panel_signed_out": "O {agent} não está conectado",
 	"agent_panel_signed_out_note": "Execute isto no terminal para entrar.",
+	"agent_panel_sign_in_on_host": "Entre no seu agente na máquina host e tente novamente.",
 	"agent_panel_missing": "O {agent} não foi encontrado",
 	"agent_panel_missing_note": "Instale-o ou adicione a pasta dele em Ferramentas › Pastas.",
 	"agent_panel_unset": "Escolha um agente",

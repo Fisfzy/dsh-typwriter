@@ -22,6 +22,48 @@ const APP = "apps/texpile-editor/src";
 /** @type {{id:string, why:string, file:string, search:string, replace:string}[]} */
 export const PATCHES = [
   {
+    "id": "agent.acp-sign-in-de",
+    "why": "Name the host as the place to sign in when the provider command is unknown.",
+    "file": "apps/texpile-editor/messages/de.json",
+    "search": "\t\"agent_panel_signed_out_note\": \"Führe dies im Terminal aus, um dich anzumelden.\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"Führe dies im Terminal aus, um dich anzumelden.\",\n\t\"agent_panel_sign_in_on_host\": \"Melde dich auf dem Host beim Agenten an und versuche es erneut.\","
+  },
+  {
+    "id": "agent.acp-sign-in-en",
+    "why": "Name the host as the place to sign in when the provider command is unknown.",
+    "file": "apps/texpile-editor/messages/en.json",
+    "search": "\t\"agent_panel_signed_out_note\": \"Run this in the terminal to sign in.\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"Run this in the terminal to sign in.\",\n\t\"agent_panel_sign_in_on_host\": \"Sign in to your agent on the host machine, then try again.\","
+  },
+  {
+    "id": "agent.acp-sign-in-pt-BR",
+    "why": "Name the host as the place to sign in when the provider command is unknown.",
+    "file": "apps/texpile-editor/messages/pt-BR.json",
+    "search": "\t\"agent_panel_signed_out_note\": \"Execute isto no terminal para entrar.\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"Execute isto no terminal para entrar.\",\n\t\"agent_panel_sign_in_on_host\": \"Entre no seu agente na máquina host e tente novamente.\","
+  },
+  {
+    "id": "agent.acp-sign-in-zh-Hans",
+    "why": "Name the host as the place to sign in when the provider command is unknown.",
+    "file": "apps/texpile-editor/messages/zh-Hans.json",
+    "search": "\t\"agent_panel_signed_out_note\": \"在终端中运行此命令登录。\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"在终端中运行此命令登录。\",\n\t\"agent_panel_sign_in_on_host\": \"请在宿主机上按代理的说明登录，然后重试。\","
+  },
+  {
+    "id": "agent.acp-sign-in-zh-Hant",
+    "why": "Name the host as the place to sign in when the provider command is unknown.",
+    "file": "apps/texpile-editor/messages/zh-Hant.json",
+    "search": "\t\"agent_panel_signed_out_note\": \"在終端機中執行此命令登入。\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"在終端機中執行此命令登入。\",\n\t\"agent_panel_sign_in_on_host\": \"請在宿主機上依代理的說明登入，然後重試。\","
+  },
+  {
+    "id": "agent.acp-sign-in-notice",
+    "why": "Only tell readers to run a specific sign-in command when the panel can show it.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/notice/noticeText.ts",
+    "search": "export function noticeNote(n: NoticeFacts): string {\n\tif (n.state === 'signed-out') return m.agent_panel_signed_out_note();",
+    "replace": "export function noticeNote(n: NoticeFacts & Pick<AgentNoticeProps, 'signIn'>): string {\n\tif (n.state === 'signed-out') return n.signIn ? m.agent_panel_signed_out_note() : m.agent_panel_sign_in_on_host();"
+  },
+  {
     "id": "typst.word-toolbar-1",
     "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
     "file": "apps/texpile-editor/messages/de.json",

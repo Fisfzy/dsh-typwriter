@@ -2358,6 +2358,7 @@
 	"agent_panel_starting": "正在啟動 {agent}…",
 	"agent_panel_signed_out": "{agent} 尚未登入",
 	"agent_panel_signed_out_note": "在終端機中執行此命令登入。",
+	"agent_panel_sign_in_on_host": "請在宿主機上依代理的說明登入，然後重試。",
 	"agent_panel_missing": "找不到 {agent}",
 	"agent_panel_missing_note": "請安裝它，或在「工具鏈 › 資料夾」中加入它的資料夾。",
 	"agent_panel_unset": "選擇一個代理",
