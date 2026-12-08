@@ -4,6 +4,8 @@
 // ACP update 形状（agentItems.applyUpdate 消费），UI 组件零改动。
 import type { AcpBridge } from './acpBridge';
 import type { AcpEvent, ChatInfo, PromptResult } from './agentPanel.types';
+import { cancelled, failure, messageOf, NativeTurnTracker } from './nativeTurn';
+import type { MessageLike, WireEvent } from './nativeTurn';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
 
 type SessionApi = {
@@ -82,16 +84,6 @@ function api(): SessionApi | undefined {
 	return (globalThis as { texpileSession?: SessionApi }).texpileSession;
 }
 
-type WireEvent = { type: string; seq: number; time: number } & Record<string, unknown>;
-type MessageLike = { role?: string; content?: Array<{ type?: string; text?: string }>; source?: { kind?: string; rpcId?: string } };
-
-function messageOf(event: WireEvent): MessageLike | null {
-	const payload = event['data'];
-	if (!payload || typeof payload !== 'object') return null;
-	if ('message' in payload) return payload.message as MessageLike;
-	return event.type === 'user/message' ? (payload as MessageLike) : null;
-}
-
 function textOf(message: MessageLike): string {
 	return (message.content ?? [])
 		.filter((p) => p?.type === 'text' && typeof p.text === 'string')
@@ -150,45 +142,7 @@ function toolUpdate(event: WireEvent): Record<string, unknown> | null {
 	};
 }
 
-function failure(error: string): PromptResult {
-	return { ok: false, error, stopReason: 'error', changes: [] };
-}
-
-function cancelled(): PromptResult {
-	return { ok: true, stopReason: 'cancelled', changes: [] };
-}
-
-type TurnData = {
-	turn?: number;
-	requestId?: string;
-	reason?: { kind?: string; error?: { message?: string } };
-	error?: { message?: string } | string;
-};
-
-function terminalResult(type: string, data?: TurnData): PromptResult | undefined {
-	if (type === 'turn/aborted' || (type === 'turn/end' && data?.reason?.kind === 'aborted')) return cancelled();
-	if (type === 'turn/error' || (type === 'turn/end' && data?.reason?.kind === 'error')) {
-		return failure(
-			data?.reason?.error?.message || (typeof data?.error === 'string' ? data.error : data?.error?.message) || 'AGENT 轮次失败'
-		);
-	}
-	if (type !== 'turn/end') return undefined;
-	switch (data?.reason?.kind) {
-		case 'blocked':
-			return failure('AGENT 轮次被阻止');
-		case 'interrupted':
-			return failure('AGENT 轮次已中断');
-		case 'max-tokens':
-			return { ok: true, stopReason: 'max_tokens', changes: [] };
-		default:
-			return { ok: true, stopReason: 'end_turn', changes: [] };
-	}
-}
-
 type PendingPrompt = {
-	requestId: string;
-	turn?: number;
-	inboxIndex?: number;
 	cancelRequested: boolean;
 	cancel?: () => void;
 	requestCancel: () => void;
@@ -212,52 +166,13 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 	const ownRpcIds = new Set<string>();
 	let emit: ((e: AcpEvent) => void) | null = null;
 	let pending: PendingPrompt | null = null;
-	let activeTurn: number | undefined;
+	const turns = new NativeTurnTracker();
 	/** 本轮流式输出已累计的文本长度：assistant/message 落地时用它扣掉已流式显示的部分 */
 	let streamedLen = 0;
 
 	function observeTurn(event: WireEvent, live: boolean): void {
-		const data = event['data'] as TurnData | undefined;
-		if (event.type === 'turn/start') activeTurn = data?.turn;
-		const prompt = pending;
-		if (prompt && event.type === 'user/message' && messageOf(event)?.source?.rpcId === prompt.requestId) {
-			prompt.turn = data?.turn ?? activeTurn;
-		}
-		// DSH claims the queued input before pre-step, which can fail before user/message is written.
-		if (prompt && event.type === 'agent/inbox/spliced') {
-			const splice = event['data'] as {
-				target: string;
-				start: number;
-				removedCount?: number;
-				inserted: MessageLike[];
-				outcome?: string;
-			};
-			if (splice?.target === 'next-turn') {
-				const removed = splice.removedCount ?? 0;
-				const index = prompt.inboxIndex;
-				if (index !== undefined && index >= splice.start) {
-					if (index < splice.start + removed) {
-						prompt.inboxIndex = undefined;
-						if (splice.outcome === 'canceled') prompt.finish(cancelled(), 'turn/aborted');
-						else prompt.turn = activeTurn;
-					} else {
-						prompt.inboxIndex = index - removed + splice.inserted.length;
-					}
-				}
-				const inserted = splice.inserted.findIndex((message) => message.source?.rpcId === prompt.requestId);
-				if (inserted >= 0) prompt.inboxIndex = splice.start + inserted;
-			}
-		}
-		const result = terminalResult(event.type, data);
-		if (!result) return;
-		const turn = data?.turn;
-		const matches = data?.requestId
-			? data.requestId === prompt?.requestId
-			: turn !== undefined
-				? turn === prompt?.turn
-				: live && (activeTurn === undefined || activeTurn === prompt?.turn);
-		if (prompt && matches) prompt.finish(result, event.type);
-		if (turn === undefined || turn === activeTurn) activeTurn = undefined;
+		const result = turns.observe(event, live);
+		if (result) pending?.finish(result, event.type === 'agent/inbox/spliced' ? 'turn/aborted' : event.type);
 	}
 
 	function onFrame(frame: unknown): void {
@@ -320,14 +235,14 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		}
 	}
 
-	const attach = async (id: string): Promise<void> => {
+	async function attach(gateway: SessionApi, id: string): Promise<void> {
 		const version = ++followVersion;
 		pending?.finish(cancelled());
 		cancelFollow?.();
 		cancelFollow = null;
 		sessionId = id;
 		followFailed = false;
-		activeTurn = undefined;
+		turns.reset();
 		streamedLen = 0;
 		if (activeRoot) pinSession(activeRoot, id);
 		// takesSelection：视觉/源码编辑器的划选以 pill 跟随消息（native 侧序列化进文本，见 prompt）
@@ -346,7 +261,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			pending?.finish(failure(message));
 			emit?.({ type: 'state', state: 'failed', detail: message });
 		}
-		const unfollow = await session.follow(id, {
+		const unfollow = await gateway.follow(id, {
 			onFrame: (frame) => {
 				if (version === followVersion) onFrame(frame);
 			},
@@ -355,7 +270,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		});
 		if (version === followVersion) cancelFollow = unfollow;
 		else unfollow();
-	};
+	}
 
 	const bridge: AcpBridge = {
 		detect: async () => ({ dsh: true }),
@@ -378,7 +293,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 					target = mine.filter((c) => !c.blank).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
 				}
 				const r = await session.create({ cwd: root, sessionId: target });
-				await attach(r.sessionId);
+				await attach(session, r.sessionId);
 				return { ok: true as const, agent: 'dsh' as const };
 			} catch (e) {
 				console.error('[typwriter] native start failed:', e);
@@ -414,7 +329,6 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			const timer = setTimeout(() => prompt.finish(failure('未收到 AGENT 轮次结束事件（3 分钟超时）')), 180000);
 			let cancelTimer: ReturnType<typeof setTimeout> | undefined;
 			const prompt: PendingPrompt = {
-				requestId,
 				cancelRequested: false,
 				requestCancel() {
 					if (prompt.cancelRequested) return;
@@ -425,12 +339,14 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				finish(result, eventType) {
 					if (pending !== prompt) return;
 					pending = null;
+					turns.clear();
 					clearTimeout(timer);
 					clearTimeout(cancelTimer);
 					resolve({ result, eventType });
 				}
 			};
 			pending = prompt;
+			turns.track(requestId);
 			void (async () => {
 				try {
 					const { accepted } = await session.prompt(id, text, requestId);
@@ -486,7 +402,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		},
 		async openChat(id) {
 			try {
-				await attach(id);
+				await attach(session, id);
 				return { ok: true };
 			} catch (e) {
 				return { ok: false, error: String((e as Error).message || e) };
