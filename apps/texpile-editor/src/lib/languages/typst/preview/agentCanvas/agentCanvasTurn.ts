@@ -139,8 +139,7 @@ export async function sendRegionEdit(r: RegionPayload, intent: string, highlight
 	window.addEventListener('typwriter:agent-turn-end', onTurnEnd);
 	detachScopeGuard = () => window.removeEventListener('typwriter:agent-turn-end', onTurnEnd);
 
-	// nativeBridge.send() 在**第一个** assistant/message 就返回（不是整轮结束），
-	// 活动条只能等 DSH 的 turn/end 事件（nativeBridge 会转发）再收；ACP 桥没有该事件，按 send 返回兜底。
+	// Native 会通知活动条轮次结果；ACP 桥没有该事件，按 send 返回兜底。
 	const nativeSession = typeof (globalThis as { texpileSession?: unknown }).texpileSession !== 'undefined';
 	try {
 		await agentSession.send(buildRegionPrompt(r, intent), [], []);

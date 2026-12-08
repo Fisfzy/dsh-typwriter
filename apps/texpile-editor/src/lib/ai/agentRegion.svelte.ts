@@ -43,7 +43,11 @@ export function cancelAgentRegion(): void {
 // 一轮真正结束时收到通知（nativeBridge 转发）；发送失败由调用方显式 finish('failed')
 try {
 	if (typeof window !== 'undefined') {
-		window.addEventListener('typwriter:agent-turn-end', () => finishAgentRegion('done'));
+		window.addEventListener('typwriter:agent-turn-end', (event) => {
+			const { stopReason, error } = (event as CustomEvent<{ stopReason?: string; error?: string }>).detail ?? {};
+			if (stopReason === 'cancelled') cancelAgentRegion();
+			else finishAgentRegion(error ? 'failed' : 'done');
+		});
 	}
 } catch {
 	/* ignore */

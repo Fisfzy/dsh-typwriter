@@ -1235,10 +1235,10 @@
             return call('session/create', { request: { cwd: cwd, sessionId: sid } });
           });
       },
-      prompt: function (sessionId, text) {
+      prompt: function (sessionId, text, requestId) {
         return call('session/prompt', {
           request: {
-            requestId: 'tw-req-' + (++rpcSeq),
+            requestId: requestId || 'tw-req-' + (++rpcSeq),
             sessionId: sessionId,
             mode: 'queue',
             content: [{ type: 'text', text: text }]
@@ -1266,8 +1266,7 @@
       // 事件流：初始 snapshot（含历史 records）+ 增量 event / assistant-stream 帧
       // 事件流：优先 WS mux（实时流）；桌面端 dsh-app 源连不上 loopback WS（鉴权 cookie 不随
       // 跨站 WS 发送，实测 403），2.5s 内没连上就退回 HTTP 轮询 session/page。
-      // 轮询拿不到逐 token 增量，但 user/assistant 消息、工具卡片、标题都会到，
-      // 关键是「发送」不会永远转圈：assistant/message 一到就放行。
+      // 轮询没有逐 token 增量，但会送出持久事件，包括结束本轮的 turn/end。
       follow: function (sessionId, handlers) {
         var cancelled = false;
         var timer = null;
