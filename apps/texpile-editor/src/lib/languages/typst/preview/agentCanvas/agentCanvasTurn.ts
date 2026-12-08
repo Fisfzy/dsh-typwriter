@@ -39,11 +39,13 @@ export async function sendRegionEdit(region: RegionPayload, intent: string, high
 	const { file, fromLine, toLine } = region;
 	const rel = relativeInside(root, file);
 	if (!rel || !/\.typ$/i.test(file)) throw new Error('只能为工作区内的 Typst 文件生成修改建议');
-	const isCurrent = () => workspaceRoot.current === root && agentHost.current === host;
-	const sameTarget = async () => {
-		const real = await fileService.realRelative(root, rel);
-		return !!real && samePath(file, joinPath(root, real)) && isCurrent();
-	};
+	function isCurrent(): boolean {
+		return workspaceRoot.current === root && agentHost.current === host;
+	}
+	async function sameTarget(base: string, path: string): Promise<boolean> {
+		const real = await fileService.realRelative(base, path);
+		return !!real && samePath(file, joinPath(base, real)) && isCurrent();
+	}
 	const id = crypto.randomUUID();
 	running = true;
 	if (highlight) beginAgentRegion('preview', highlight);
@@ -54,7 +56,7 @@ export async function sendRegionEdit(region: RegionPayload, intent: string, high
 		action: { label: '取消', onClick: () => bridge.cancel(id) }
 	});
 	try {
-		if (!(await sameTarget())) throw new Error('目标文件已移动或不在工作区内');
+		if (!(await sameTarget(root, rel))) throw new Error('目标文件已移动或不在工作区内');
 		const snapshot = host.paperText(file) ?? toLf(await fileService.readText(file));
 		if (!isCurrent()) return;
 		const span = paperSpan(snapshot, region);
@@ -82,7 +84,7 @@ export async function sendRegionEdit(region: RegionPayload, intent: string, high
 			before,
 			after,
 			isCurrent,
-			accept: async () => (await sameTarget()) && host.applyPaperProposal(file, snapshot, next, isCurrent)
+			accept: async () => (await sameTarget(root, rel)) && host.applyPaperProposal(file, snapshot, next, isCurrent)
 		};
 	} catch (error) {
 		if (highlight && agentRegion.current?.rect === highlight) finishAgentRegion('failed');

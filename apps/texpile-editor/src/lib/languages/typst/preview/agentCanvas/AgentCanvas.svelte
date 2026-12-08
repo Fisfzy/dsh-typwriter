@@ -113,7 +113,7 @@
 		try {
 			const text = r.source ?? toLf(await fileService.readText(r.file));
 			if (pendingRegion !== r) return;
-			r.source = text;
+			pendingRegion = { ...r, source: text };
 			rangeInfo = describeRange(text, r.fromLine, r.toLine);
 		} catch {
 			if (pendingRegion === r) error = '无法读取选区源码，请重新选择';
