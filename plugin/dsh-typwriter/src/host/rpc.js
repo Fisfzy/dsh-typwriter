@@ -25,7 +25,7 @@ export function setOriginHint(h) {
 	originHint = String(h ?? '');
 }
 
-export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
+export function createDispatch({ store, terminals, lsp, acp, localAcp, appDir, binDir, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
   const agentHome = async () => {
     const s = await store.getSettings();
@@ -133,6 +133,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // claim 是"这个目录现在归我"：落盘 + 起文件监视（外部改动靠它通知渲染端）
     'workspace:claim': async (root) => {
       if (typeof root === 'string' && root.trim()) {
+        if (root !== store.state?.activeRoot) localAcp?.close();
         await store.setActiveRoot(root);
         watcher?.setRoot(root);
       }
@@ -140,6 +141,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     },
     // 关闭工作区：清掉落盘的 activeRoot 并停止监视，下次打开回到开始页
     'workspace:release': async () => {
+      localAcp?.close();
       watcher?.stop();
       await store.setActiveRoot(null);
       return { ok: true };
@@ -308,7 +310,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 
     // ---- ACP：底部 Agent 面板（这里接的是 DSH） ----
     'acp:detect': () => acp.detect(),
-    'acp:start': () => acp.start(),
+    'acp:start': (opts) => acp.start({ fresh: opts?.fresh === true }),
     // 预热：dsh --profile acp 冷启动实测 9-16s（node_modules 冷读 + Defender 扫描 + 插件装载），
     // 用户打开 Typwriter 时就把它拉起待命，之后点开 AGENT 面板即秒进。start() 幂等：
     // 已活复用、并发复用，面板真开时不会二次起动
@@ -329,6 +331,17 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     'acp:chats': () => acp.chats(),
     'acp:openChat': (id) => acp.openChat(id),
     'acp:close': () => { acp.close(); return null; },
+    ...(localAcp && {
+      'acp:local:detect': () => localAcp.detect(),
+      'acp:local:start': (opts) => localAcp.start({ fresh: opts?.fresh === true, expectedRoot: opts?.cwd ?? null }),
+      'acp:local:prompt': (blocks) => localAcp.prompt(blocks),
+      'acp:local:cancel': () => localAcp.cancel(),
+      'acp:local:answer': (body) => localAcp.answer(body?.id, body?.optionId ?? null),
+      'acp:local:config': (body) => localAcp.setConfig(body?.configId, body?.value),
+      'acp:local:chats': () => localAcp.chats(),
+      'acp:local:openChat': (id) => localAcp.openChat(id),
+      'acp:local:close': () => localAcp.close()
+    }),
     // 润色用的命令行 agent：DSH 走 `--profile headless`（一句话任务、文本输出）
     'agent:detect': () => ({ claude: false, codex: false, agy: false, dsh: true }),
     // 预设选择器的数据源：读本机 DSH 的技能 / 插件

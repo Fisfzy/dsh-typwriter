@@ -9,6 +9,8 @@
 	import { agentSession, restartAgentSession } from '../agentSession.svelte';
 	import { agentUnavailable } from '../agentAvailability';
 	import { agentLabel } from '../agentNames';
+	import { localAcpBridge } from '../acpBridge';
+	import { m } from '$lib/paraglide/messages';
 	import { tip } from '$lib/components/tooltip.svelte';
 
 	type Props = {
@@ -41,13 +43,25 @@
 	></div>
 	<header class="border-surface-200-800 flex shrink-0 items-center gap-2 border-b px-2 py-1">
 		<Bot class="size-4 opacity-70" />
-		<span class="truncate text-xs font-medium">{title}</span>
+		{#if !blocked && localAcpBridge()}
+			<select
+				class="max-w-44 truncate bg-transparent text-xs font-medium"
+				aria-label={m.agent_panel_choose()}
+				value={agentSession.provider}
+				disabled={agentSession.state === 'starting' || agentSession.state === 'working'}
+				onchange={(event) => void agentSession.selectProvider(event.currentTarget.value === 'custom' ? 'custom' : 'dsh')}
+			>
+				<option value="dsh">{agentLabel('dsh')}</option>
+				<option value="custom">{agentSession.provider === 'custom' && agentSession.name ? agentSession.name : 'Local ACP'}</option>
+			</select>
+		{:else}
+			<span class="truncate text-xs font-medium">{title}</span>
+		{/if}
 		{#if agentSession.history && agentSession.chats.length}
 			<span class="text-muted shrink-0 text-[10px]">{agentSession.chats.length}</span>
 		{/if}
 		<span class="flex-1"></span>
-		{#if agentSession.history}
-			<!-- 开新对话就放在历史入口旁边：真建一条全新会话，当前会话保留在 DSH 侧栏 -->
+		{#if agentSession.history || agentSession.provider === 'custom'}
 			<button
 				class="btn-icon btn-icon-sm"
 				aria-label="开新对话"

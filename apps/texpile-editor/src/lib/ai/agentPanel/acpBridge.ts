@@ -18,3 +18,7 @@ export type AcpBridge = {
 export function acpBridge(): AcpBridge | undefined {
 	return (globalThis as { texpileAcp?: AcpBridge }).texpileAcp;
 }
+
+export function localAcpBridge(): AcpBridge | undefined {
+	return (globalThis as { texpileLocalAcp?: AcpBridge }).texpileLocalAcp;
+}

@@ -117,6 +117,7 @@
 			{/if}
 			<AgentPromptBox
 				{agent}
+				localAcp={agentSession.provider === 'custom'}
 				working={agentSession.state === 'working'}
 				file={activeFilePath.current}
 				config={agentSession.config}

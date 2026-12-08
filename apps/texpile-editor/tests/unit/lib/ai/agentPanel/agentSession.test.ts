@@ -1,11 +1,44 @@
 // @vitest-environment jsdom
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { AgentSession, agentSession } from '$lib/ai/agentPanel/agentSession.svelte';
 import { provideAgentHost } from '$lib/ai/agentPanel/agentHost.svelte';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
 import type { AcpBridge } from '$lib/ai/agentPanel/acpBridge';
 import Harness from './AgentSessionHarness.svelte';
+
+it('switches between the native and local bridges without sharing turns or approvals', async () => {
+	const makeBridge = (agent: 'dsh' | 'custom') => ({
+		start: vi.fn(async () => ({ ok: true as const, agent })),
+		prompt: vi.fn(async () => ({ ok: true, stopReason: 'end_turn', changes: [] })),
+		answer: vi.fn(),
+		close: vi.fn(),
+		onEvent: vi.fn(() => () => {})
+	});
+	const native = makeBridge('dsh');
+	const local = makeBridge('custom');
+	vi.stubGlobal('texpileLocalAcp', local);
+	const session = new AgentSession(() => native as unknown as AcpBridge);
+	try {
+		await session.start('/paper');
+		await session.selectProvider('custom');
+		expect(native.close).toHaveBeenCalledOnce();
+		expect(local.start).toHaveBeenCalledWith({ cwd: '/paper' });
+		session.receive({ type: 'state', state: 'ready' });
+		await session.send('read the introduction', []);
+		session.answer('local-ask', 'once');
+		expect(native.prompt).not.toHaveBeenCalled();
+		expect(native.answer).not.toHaveBeenCalled();
+		expect(local.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'read the introduction' }]);
+		expect(local.answer).toHaveBeenCalledWith('local-ask', 'once');
+		await session.selectProvider('dsh');
+		expect(local.close).toHaveBeenCalledOnce();
+		expect(native.start).toHaveBeenCalledTimes(2);
+	} finally {
+		session.close();
+		vi.unstubAllGlobals();
+	}
+});
 
 it('sends nothing when Stop comes while the save before the turn is still running', async () => {
 	const prompts: unknown[] = [];

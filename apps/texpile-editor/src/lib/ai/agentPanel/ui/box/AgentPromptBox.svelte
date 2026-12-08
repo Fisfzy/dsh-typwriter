@@ -29,6 +29,7 @@
 
 	type Props = {
 		agent: string;
+		localAcp: boolean;
 		working: boolean;
 		file: string | null;
 		config: ConfigOption[];
@@ -132,6 +133,7 @@
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
 
 	$effect(() => {
+		if (props.localAcp) return;
 		if (nativeSession?.modelCatalog) {
 			void nativeSession
 				.modelCatalog()
@@ -201,7 +203,7 @@
 	const currentPermLabel = $derived(permLabel(permissionState.current.preset));
 	const permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);
 	$effect(() => {
-		loadPermission();
+		if (!props.localAcp) loadPermission();
 	});
 	function applyPermission(preset: string): void {
 		selectPermission(preset);
@@ -333,7 +335,7 @@
 				onImages={(files) => images.add(files)}
 				onAttachFile={() => (detached = null)}
 			/>
-			{#if modelData && modelGroups.length}
+			{#if !props.localAcp && modelData && modelGroups.length}
 				<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->
 				<MenuDropdown
 					groups={modelGroups}
@@ -432,5 +434,5 @@
 		</div>
 	</div>
 	{#if images.refused}<p class="text-muted mt-1 px-1 text-xs">{m.agent_panel_no_images({ agent: props.agent })}</p>{/if}
-	<PermissionConfirm />
+	{#if !props.localAcp}<PermissionConfirm />{/if}
 </div>
