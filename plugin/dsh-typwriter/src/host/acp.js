@@ -4,8 +4,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative } from 'node:path';
-import { findOnPath, isProgram, toolEnv } from './programs.js';
+import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { findOnPath, isProgram, toolEnv, windowsDshLaunch } from './programs.js';
 import { dshHome } from './state.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.texpile', '.workbuddy', 'out', 'output', '__pycache__']);
@@ -91,14 +91,21 @@ export class AcpHost {
     ]);
   }
 
+  #launch() {
+    if (this.local) {
+      return isProgram(this.command) ? { command: this.command, args: this.argsFor(), env: this.#env() } : null;
+    }
+    if (process.platform === 'win32') return windowsDshLaunch();
+    const env = this.#env();
+    const path = env.PATH.split(delimiter).filter(isAbsolute).join(delimiter);
+    const command = findOnPath(this.command, path);
+    return command ? { command, args: this.argsFor(), env } : null;
+  }
+
   /** dsh 是否可用（面板的 detect()） */
   detect() {
-    if (this.local) return { custom: isProgram(this.command) };
-    const npmDir = join(process.env.APPDATA || '', 'npm');
-    const candidates = ['dsh.cmd', 'dsh.exe', 'dsh.ps1'].map((n) => join(npmDir, n));
-    const found = process.platform === 'win32'
-      ? candidates.some((p) => existsSync(p))
-      : !!findOnPath(this.command, this.#env().PATH);
+    const found = !!this.#launch();
+    if (this.local) return { custom: found };
     return {
       dsh: found,
       // 其余预设我们没有运行时，直接报"没装"，面板会灰掉而不是点了才失败
@@ -260,7 +267,8 @@ export class AcpHost {
     if (!cwd || (this.local && !isAbsolute(cwd))) {
       return { ok: false, reason: 'no-folder' };
     }
-    if (!this.detect()[this.local ? 'custom' : 'dsh']) {
+    const launch = this.#launch();
+    if (!launch) {
       return { ok: false, reason: 'missing', program: this.command };
     }
     this.cwd = cwd;
@@ -268,12 +276,12 @@ export class AcpHost {
 
     let child;
     try {
-      child = spawn(this.command, this.argsFor(), {
+      child = spawn(launch.command, launch.args, {
         cwd,
-        env: this.#env(),
+        env: launch.env,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        shell: !this.local && process.platform === 'win32' // Windows 上 dsh.cmd 要靠 shell 解析
+        windowsVerbatimArguments: launch.windowsVerbatimArguments
       });
     } catch (e) {
       this.emit('acp:event', { type: 'state', state: 'failed', detail: String(e?.message || e) });
