@@ -6,24 +6,27 @@ import { test } from 'node:test';
 import { AcpHost } from '../src/host/acp.js';
 import { windowsDshLaunch } from '../src/host/programs.js';
 
-test('resolves a Windows PATH launcher before the legacy npm directory', () => {
+const reviewArgs = ['--profile', 'acp', '--patch', 'review-only.yml'];
+
+test('resolves Windows PATH before the legacy npm directory and forwards the review policy', () => {
   const env = { Path: ';"C:\\Official DSH & CLI";C:\\other', APPDATA: 'C:\\AppData', SystemRoot: 'D:\\Windows' };
   const batch = 'C:\\Official DSH & CLI\\dsh.cmd';
   const npm = 'C:\\AppData\\npm\\dsh.exe';
-  const launch = windowsDshLaunch(env, (path) => path === batch || path === npm);
+  const launch = windowsDshLaunch(reviewArgs, env, (path) => path === batch || path === npm);
   assert.equal(launch.command, 'D:\\Windows\\System32\\cmd.exe');
-  assert.deepEqual(launch.args, ['/d', '/v:off', '/s', '/c', `""${batch}" --profile acp"`]);
+  assert.deepEqual(launch.args, ['/d', '/v:off', '/s', '/c', `""${batch}" "--profile" "acp" "--patch" "review-only.yml""`]);
   assert.equal(launch.windowsVerbatimArguments, true);
   assert.equal(launch.env.NoDefaultCurrentDirectoryInExePath, '1');
-  const fallback = windowsDshLaunch(env, (path) => path === npm);
+  const fallback = windowsDshLaunch(reviewArgs, env, (path) => path === npm);
   assert.equal(fallback.command, npm);
-  assert.deepEqual(fallback.args, ['--profile', 'acp']);
+  assert.deepEqual(fallback.args, reviewArgs);
   assert.equal(fallback.windowsVerbatimArguments, undefined);
 });
 
 test('does not probe relative directories or run a PowerShell or expandable batch path', () => {
   const probes = [];
   const launch = windowsDshLaunch(
+    reviewArgs,
     { PATH: ';.;tools;C:tools;\\tools;"tools";C:\\%UNSAFE%\\bin', APPDATA: 'relative' },
     (path) => {
       probes.push(path);
@@ -38,13 +41,21 @@ test('does not probe relative directories or run a PowerShell or expandable batc
   ]);
 });
 
-test('starts Windows ACP from the PATH shim, not the paper directory', {
+test('refuses to start a batch shim with an argument CMD could expand', () => {
+  assert.equal(windowsDshLaunch(
+    ['--profile', 'acp', '--patch', 'C:\\%ENV%\\review-only.yml'],
+    { PATH: 'C:\\Official' },
+    (path) => path === 'C:\\Official\\dsh.cmd'
+  ), null);
+});
+
+test('starts the PATH shim with intact review arguments without using paper launchers', {
   skip: process.platform !== 'win32', timeout: 15000
 }, async (t) => {
   const tmp = await realpath(await mkdtemp(join(tmpdir(), 'typwriter-dsh-')));
   const cwd = join(tmp, 'paper');
   const install = join(tmp, 'Official DSH & CLI');
-  const host = new AcpHost(() => {}, { workspace: () => cwd, binDir: cwd });
+  const host = new AcpHost(() => {}, { workspace: () => cwd, binDir: cwd, argsFor: () => reviewArgs });
   const original = { Path: process.env.Path, APPDATA: process.env.APPDATA };
   t.after(async () => {
     host.close();
@@ -63,7 +74,7 @@ test('starts Windows ACP from the PATH shim, not the paper directory', {
   await writeFile(join(install, 'fixture.mjs'), `
     import assert from 'node:assert/strict';
     import { createInterface } from 'node:readline';
-    assert.deepEqual(process.argv.slice(2), ['--profile', 'acp']);
+    assert.deepEqual(process.argv.slice(2), ${JSON.stringify(reviewArgs)});
     for await (const line of createInterface({ input: process.stdin })) {
       const { id, method, params } = JSON.parse(line);
       if (method === 'session/new') assert.equal(params.cwd, process.cwd());

@@ -32,7 +32,7 @@ function windowsPathDir(entry) {
   return win32.isAbsolute(dir) && win32.parse(dir).root.length > 1 ? dir : null;
 }
 
-export function windowsDshLaunch(env = process.env, programExists = isProgram) {
+export function windowsDshLaunch(args, env = process.env, programExists = isProgram) {
   const systemRoot = windowsPathDir(env.SystemRoot || env.windir || '') || 'C:\\Windows';
   const system32 = win32.join(systemRoot, 'System32');
   const appData = windowsPathDir(env.APPDATA || '');
@@ -41,16 +41,16 @@ export function windowsDshLaunch(env = process.env, programExists = isProgram) {
   dirs.push(system32);
   const childEnv = { ...env, PATH: dirs.join(';'), NoDefaultCurrentDirectoryInExePath: '1' };
   delete childEnv.Path;
-  const args = ['--profile', 'acp'];
   for (const dir of dirs) {
     const exe = win32.join(dir, 'dsh.exe');
     if (programExists(exe)) return { command: exe, args, env: childEnv };
     const batch = win32.join(dir, 'dsh.cmd');
-    // CMD expands percent variables even in quotes; never interpolate such a path.
-    if (!/["%\r\n]/.test(batch) && programExists(batch)) {
+    // CMD expands percent variables even in quotes. Reject unsafe input rather than dropping arguments.
+    const commandLine = [batch, ...args];
+    if (commandLine.every((part) => !/["%\r\n\0]/.test(part)) && programExists(batch)) {
       return {
         command: win32.join(system32, 'cmd.exe'),
-        args: ['/d', '/v:off', '/s', '/c', `""${batch}" --profile acp"`],
+        args: ['/d', '/v:off', '/s', '/c', `"${commandLine.map((part) => `"${part.replace(/\\+$/, '$&$&')}"`).join(' ')}"`],
         env: childEnv,
         windowsVerbatimArguments: true
       };

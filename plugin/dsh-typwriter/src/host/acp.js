@@ -95,7 +95,7 @@ export class AcpHost {
     if (this.local) {
       return isProgram(this.command) ? { command: this.command, args: this.argsFor(), env: this.#env() } : null;
     }
-    if (process.platform === 'win32') return windowsDshLaunch();
+    if (process.platform === 'win32') return windowsDshLaunch(this.argsFor());
     const env = this.#env();
     const path = env.PATH.split(delimiter).filter(isAbsolute).join(delimiter);
     const command = findOnPath(this.command, path);
