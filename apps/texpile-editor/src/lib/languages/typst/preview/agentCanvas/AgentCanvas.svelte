@@ -10,8 +10,8 @@
 	import { cancelCornerCollection, collectNextJump, startCornerCollection } from './regionResolve';
 	import { sendRegionEdit, type RegionPayload } from './agentCanvasTurn';
 	import { describeRange, type RangeDescription } from './describeRange';
-	import { finishAgentRegion } from '$lib/ai/agentRegion.svelte';
 	import { fileService } from '$lib/files/service/fileService';
+	import { toLf } from '$lib/workspace/edits/lineEndings';
 	import AgentIntentCard from './AgentIntentCard.svelte';
 	import { drawRegionBox, drawStroke, normRect, type Pt, type Stroke } from './canvasDraw';
 
@@ -82,9 +82,9 @@
 		pendingRegion = {
 			file: a.filepath,
 			fromLine: Math.min(a.line, b.line) + 1,
-			toLine: Math.max(a.line, b.line) + 1,
-			via: 'preview-box'
+			toLine: Math.max(a.line, b.line) + 1
 		};
+		void refreshRangeInfo(pendingRegion);
 		phase = 'intent';
 	}
 
@@ -109,11 +109,14 @@
 	let rangeInfo = $state<RangeDescription | null>(null);
 
 	async function refreshRangeInfo(r: RegionPayload): Promise<void> {
+		rangeInfo = null;
 		try {
-			const text = await fileService.readText(r.file);
+			const text = r.source ?? toLf(await fileService.readText(r.file));
+			if (pendingRegion !== r) return;
+			r.source = text;
 			rangeInfo = describeRange(text, r.fromLine, r.toLine);
 		} catch {
-			rangeInfo = null;
+			if (pendingRegion === r) error = '无法读取选区源码，请重新选择';
 		}
 	}
 
@@ -147,8 +150,7 @@
 			pendingRegion = {
 				file: a.filepath,
 				fromLine: Math.min(a.line, b.line) + 1,
-				toLine: Math.max(a.line, b.line) + 1,
-				via: 'preview-box'
+				toLine: Math.max(a.line, b.line) + 1
 			};
 			phase = 'intent';
 			void refreshRangeInfo(pendingRegion);
@@ -167,14 +169,8 @@
 		try {
 			const cr = canvas?.getBoundingClientRect();
 			const highlight = cr && region ? { left: cr.left + region.x, top: cr.top + region.y, width: region.w, height: region.h } : undefined;
-			// AGENT 会话启动/发送可能迟迟不返回（DSH 侧冷启动或桥不可用）：给一个上限，
-			// 到点把错误显式抛回画布，避免"发送"按钮永远转圈。
-			await Promise.race([
-				sendRegionEdit(pendingRegion, intent, highlight),
-				new Promise((_, reject) =>
-					setTimeout(() => reject(new Error('发送超时：AGENT 会话 60 秒内没有响应，请重试或查看 AGENT 面板')), 60000)
-				)
-			]);
+			if (pendingRegion.source === undefined) throw new Error('还未读取选区源码，请重新选择');
+			await sendRegionEdit(pendingRegion, intent, highlight);
 			strokes = [];
 			pendingRegion = null;
 			intent = '';
@@ -184,12 +180,12 @@
 			onDone();
 		} catch (e) {
 			phase = 'intent';
-			finishAgentRegion('failed');
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
 
 	function dismiss(): void {
+		if (busy) return;
 		cancelCornerCollection();
 		onDismiss();
 	}
@@ -406,7 +402,7 @@
 			bind:intent
 			range={pendingRegion}
 			details={rangeInfo}
-			busy={phase === 'resolving'}
+			busy={phase === 'resolving' || pendingRegion?.source === undefined}
 			{error}
 			onRangeChange={(from, to) => {
 				if (pendingRegion) {

@@ -3,7 +3,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { TextBuffers, type WriteHooks } from '$lib/buffers/textBuffers';
-import { askBeforeDiskUndo } from '$lib/buffers/fileUndo';
+import { askBeforeDiskUndo, REVIEWED_EDIT_ORIGIN } from '$lib/buffers/fileUndo';
+import { FileWriter } from '$lib/buffers/fileWriter';
 import { manifestOf } from '$lib/collab/session';
 
 function fakeDisk(files: Record<string, string>) {
@@ -163,6 +164,56 @@ describe('TextBuffers writing', () => {
 		buffers.fold('main.tex', 'two');
 		await buffers.flushAll();
 		expect([disk['main.tex'], text.toString()]).toEqual(['TWO', 'TWO']);
+	});
+});
+
+describe('accepting a reviewed paper edit', () => {
+	const path = 'root/main.tex';
+
+	function writerFor(buffers: TextBuffers): FileWriter {
+		return new FileWriter({
+			getLoadedPath: () => path,
+			isGuest: () => false,
+			files: () => buffers,
+			keyOf: () => 'main.tex'
+		});
+	}
+
+	it('adds one undoable editor edit and lets the ordinary writer save it', async () => {
+		const { buffers, text, writes } = await open({ 'main.tex': 'before\r\npassage\r\nafter' });
+		const changed = vi.fn();
+		buffers.onChange = changed;
+		const writer = writerFor(buffers);
+		expect(await writer.replaceIfUnchanged(path, 'before\npassage\nafter', 'before\nrevision\nafter', () => true)).toBe(true);
+		expect(changed).toHaveBeenCalledWith('main.tex', REVIEWED_EDIT_ORIGIN);
+		expect(writes).toEqual([]);
+		await buffers.flushAll();
+		expect(writes).toEqual([{ path, content: 'before\r\nrevision\r\nafter' }]);
+		buffers.undoOf('main.tex')?.undo();
+		expect(text.toString()).toBe('before\npassage\nafter');
+		buffers.destroy();
+	});
+
+	it('refuses a later author edit even when the selected passage is unchanged', async () => {
+		const { buffers, text, writes } = await open({ 'main.tex': 'original passage\n' });
+		buffers.fold('main.tex', 'original passage\nAuthor addition\n');
+		expect(await writerFor(buffers).replaceIfUnchanged(path, 'original passage\n', 'AI text\n', () => true)).toBe(false);
+		expect(text.toString()).toBe('original passage\nAuthor addition\n');
+		expect(writes).toEqual([]);
+		buffers.destroy();
+	});
+
+	it('does not replace an unseen disk edit or apply after the workspace switches', async () => {
+		const { buffers, disk, text, writes } = await open({ 'main.tex': 'before\n' });
+		const writer = writerFor(buffers);
+		disk['main.tex'] = 'external\n';
+		expect(await writer.replaceIfUnchanged(path, 'before\n', 'AI text\n', () => true)).toBe(false);
+		expect(disk['main.tex']).toBe('external\n');
+		disk['main.tex'] = 'before\n';
+		expect(await writer.replaceIfUnchanged(path, 'before\n', 'AI text\n', () => false)).toBe(false);
+		expect(text.toString()).toBe('before\n');
+		expect(writes).toEqual([]);
+		buffers.destroy();
 	});
 });
 

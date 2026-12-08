@@ -23,6 +23,8 @@ it('sends nothing when Stop comes while the save before the turn is still runnin
 		openCompareTab: () => {},
 		openFile: () => {},
 		writeText: async () => {},
+		paperText: () => null,
+		applyPaperProposal: async () => false,
 		flushPendingSave: () => new Promise<void>((resolve) => (saved = resolve)),
 		selection: () => null
 	});

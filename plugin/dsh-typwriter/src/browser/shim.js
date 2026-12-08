@@ -964,8 +964,9 @@
     }
   };
 
-  // 润色代理（Refine）：DSH 走 `--profile headless`，prompt 进、文本出
+  // 润色和圈选提案：独立 ACP 会话只返回文本，不执行工具。
   window.texpileAgent = {
+    supportsPaperProposals: true,
     detect: function () {
       return invoke('agent:detect').catch(function () {
         return {};
