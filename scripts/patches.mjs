@@ -25,36 +25,36 @@ export const PATCHES = [
     "id": "agent.acp-sign-in-de",
     "why": "Name the host as the place to sign in when the provider command is unknown.",
     "file": "apps/texpile-editor/messages/de.json",
-    "search": "\t\"agent_panel_signed_out_note\": \"Führe dies im Terminal aus, um dich anzumelden.\",",
-    "replace": "\t\"agent_panel_signed_out_note\": \"Führe dies im Terminal aus, um dich anzumelden.\",\n\t\"agent_panel_sign_in_on_host\": \"Melde dich auf dem Host beim Agenten an und versuche es erneut.\","
+    "search": "\t\"agent_panel_signed_out_note\": \"Führe dies im Terminal aus, um dich anzumelden.\",\n\t\"agent_panel_missing\": \"{agent} wurde nicht gefunden\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"Führe dies im Terminal aus, um dich anzumelden.\",\n\t\"agent_panel_sign_in_on_host\": \"Melde dich auf dem Host beim Agenten an und versuche es erneut.\",\n\t\"agent_panel_missing\": \"{agent} wurde nicht gefunden\","
   },
   {
     "id": "agent.acp-sign-in-en",
     "why": "Name the host as the place to sign in when the provider command is unknown.",
     "file": "apps/texpile-editor/messages/en.json",
-    "search": "\t\"agent_panel_signed_out_note\": \"Run this in the terminal to sign in.\",",
-    "replace": "\t\"agent_panel_signed_out_note\": \"Run this in the terminal to sign in.\",\n\t\"agent_panel_sign_in_on_host\": \"Sign in to your agent on the host machine, then try again.\","
+    "search": "\t\"agent_panel_signed_out_note\": \"Run this in the terminal to sign in.\",\n\t\"agent_panel_missing\": \"{agent} was not found\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"Run this in the terminal to sign in.\",\n\t\"agent_panel_sign_in_on_host\": \"Sign in to your agent on the host machine, then try again.\",\n\t\"agent_panel_missing\": \"{agent} was not found\","
   },
   {
     "id": "agent.acp-sign-in-pt-BR",
     "why": "Name the host as the place to sign in when the provider command is unknown.",
     "file": "apps/texpile-editor/messages/pt-BR.json",
-    "search": "\t\"agent_panel_signed_out_note\": \"Execute isto no terminal para entrar.\",",
-    "replace": "\t\"agent_panel_signed_out_note\": \"Execute isto no terminal para entrar.\",\n\t\"agent_panel_sign_in_on_host\": \"Entre no seu agente na máquina host e tente novamente.\","
+    "search": "\t\"agent_panel_signed_out_note\": \"Execute isto no terminal para entrar.\",\n\t\"agent_panel_missing\": \"O {agent} não foi encontrado\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"Execute isto no terminal para entrar.\",\n\t\"agent_panel_sign_in_on_host\": \"Entre no seu agente na máquina host e tente novamente.\",\n\t\"agent_panel_missing\": \"O {agent} não foi encontrado\","
   },
   {
     "id": "agent.acp-sign-in-zh-Hans",
     "why": "Name the host as the place to sign in when the provider command is unknown.",
     "file": "apps/texpile-editor/messages/zh-Hans.json",
-    "search": "\t\"agent_panel_signed_out_note\": \"在终端中运行此命令登录。\",",
-    "replace": "\t\"agent_panel_signed_out_note\": \"在终端中运行此命令登录。\",\n\t\"agent_panel_sign_in_on_host\": \"请在宿主机上按代理的说明登录，然后重试。\","
+    "search": "\t\"agent_panel_signed_out_note\": \"在终端中运行此命令登录。\",\n\t\"agent_panel_missing\": \"未找到 {agent}\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"在终端中运行此命令登录。\",\n\t\"agent_panel_sign_in_on_host\": \"请在宿主机上按代理的说明登录，然后重试。\",\n\t\"agent_panel_missing\": \"未找到 {agent}\","
   },
   {
     "id": "agent.acp-sign-in-zh-Hant",
     "why": "Name the host as the place to sign in when the provider command is unknown.",
     "file": "apps/texpile-editor/messages/zh-Hant.json",
-    "search": "\t\"agent_panel_signed_out_note\": \"在終端機中執行此命令登入。\",",
-    "replace": "\t\"agent_panel_signed_out_note\": \"在終端機中執行此命令登入。\",\n\t\"agent_panel_sign_in_on_host\": \"請在宿主機上依代理的說明登入，然後重試。\","
+    "search": "\t\"agent_panel_signed_out_note\": \"在終端機中執行此命令登入。\",\n\t\"agent_panel_missing\": \"找不到 {agent}\",",
+    "replace": "\t\"agent_panel_signed_out_note\": \"在終端機中執行此命令登入。\",\n\t\"agent_panel_sign_in_on_host\": \"請在宿主機上依代理的說明登入，然後重試。\",\n\t\"agent_panel_missing\": \"找不到 {agent}\","
   },
   {
     "id": "agent.acp-sign-in-notice",
@@ -305,6 +305,148 @@ import { typstColumnCommands } from '$lib/languages/typst/visual/table/tableStru
     file: `${APP}/lib/ai/selectionRefiner.ts`,
     search: "export type PresetAgent = 'claude' | 'codex' | 'agy';",
     replace: "export type PresetAgent = 'claude' | 'codex' | 'agy' | 'dsh';"
+  },
+
+  // ---------- 本机 ACP ----------
+  {
+    "id": "agent.local-acp-browser-bridge",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/acpBridge.ts",
+    "search": "\tonEvent(cb: (event: AcpEvent) => void): () => void;\n};\n\nexport function acpBridge(): AcpBridge | undefined {",
+    "replace": "\tonEvent(cb: (event: AcpEvent) => void): () => void;\n};\n\nexport function localAcpBridge(): AcpBridge | undefined {\n\treturn (globalThis as { texpileLocalAcp?: AcpBridge }).texpileLocalAcp;\n}\n\nexport function acpBridge(): AcpBridge | undefined {"
+  },
+  {
+    "id": "agent.local-acp-start-result",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentPanel.types.ts",
+    "search": "export type TurnChange = { path: string; kind: ChangedFile['change']; before: string | null };\nexport type PromptResult = { ok: boolean; stopReason?: string; error?: string; changes: TurnChange[] };\nexport type StartResult = { ok: true; agent: PanelAgent } | { ok: false; reason: 'no-folder' | 'unset' | 'missing'; program?: string };",
+    "replace": "export type TurnChange = { path: string; kind: ChangedFile['change']; before: string | null };\nexport type PromptResult = { ok: boolean; stopReason?: string; error?: string; changes: TurnChange[] };\nexport type StartResult =\n\t| { ok: true; agent: PanelAgent }\n\t| { ok: false; reason: 'no-folder' | 'unset' | 'missing' | 'failed' | 'signed-out'; program?: string; detail?: string };"
+  },
+  {
+    "id": "agent.local-acp-import",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "// it is not showing, and the conversation has to outlive that\nimport { untrack } from 'svelte';\nimport { acpBridge, type AcpBridge } from './acpBridge';\nimport { nativeSessionBridge } from './nativeBridge';\nimport { applyUpdate, availableCommands, configOptions, contextUsage, itemId, joinTextChunk, toolTitle } from './agentItems';",
+    "replace": "// it is not showing, and the conversation has to outlive that\nimport { untrack } from 'svelte';\nimport { acpBridge, localAcpBridge, type AcpBridge } from './acpBridge';\nimport { nativeSessionBridge } from './nativeBridge';\nimport { applyUpdate, availableCommands, configOptions, contextUsage, itemId, joinTextChunk, toolTitle } from './agentItems';"
+  },
+  {
+    "id": "agent.local-acp-provider-state",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\tchat = $state<string | null>(null);\n\tusage = $state<ContextUsage | null>(null);\n\tprivate unsubscribe: (() => void) | null = null;\n\t/** bumped by each start and close, so what a turn of an earlier conversation brings back goes nowhere */",
+    "replace": "\tchat = $state<string | null>(null);\n\tusage = $state<ContextUsage | null>(null);\n\tprovider = $state<'dsh' | 'custom'>('dsh');\n\tprivate activeBridge: AcpBridge | undefined;\n\tprivate unsubscribe: (() => void) | null = null;\n\t/** bumped by each start and close, so what a turn of an earlier conversation brings back goes nowhere */"
+  },
+  {
+    "id": "agent.local-acp-provider-switch",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\tconstructor(private bridge: () => AcpBridge | undefined = () => nativeSessionBridge() ?? acpBridge()) {}\n\n\tasync start(root: string, opts?: { fresh?: boolean }): Promise<void> {\n\t\tconst bridge = this.bridge();\n\t\tif (!bridge) return;\n\t\tthis.unsubscribe ??= bridge.onEvent((e) => this.receive(e));\n\t\tconst conversation = ++this.conversation;\n\t\tthis.discardText();\n\t\tthis.root = root;",
+    "replace": "\tconstructor(private bridge: () => AcpBridge | undefined = () => nativeSessionBridge() ?? acpBridge()) {}\n\n\tasync selectProvider(provider: 'dsh' | 'custom'): Promise<void> {\n\t\tif (provider === this.provider || (provider === 'custom' && !localAcpBridge())) return;\n\t\tthis.provider = provider;\n\t\tif (this.root) await this.start(this.root);\n\t}\n\n\tasync start(root: string, opts?: { fresh?: boolean }): Promise<void> {\n\t\tconst bridge = this.provider === 'custom' ? localAcpBridge() : this.bridge();\n\t\tif (!bridge) return;\n\t\tconst conversation = ++this.conversation;\n\t\tif (bridge !== this.activeBridge) {\n\t\t\tthis.unsubscribe?.();\n\t\t\tthis.activeBridge?.close();\n\t\t\tthis.activeBridge = bridge;\n\t\t\tthis.unsubscribe = bridge.onEvent((e) => this.receive(e));\n\t\t}\n\t\tthis.discardText();\n\t\tthis.root = root;"
+  },
+  {
+    "id": "agent.local-acp-provider-start",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\t\t// 先解析代理工作区：默认论文文件夹，设置里 custom 且目录有效时用自定义目录。\n\t\t// 会话用这个目录对应的 DSH Workspace 创建，DSH 侧栏才能看到。\n\t\tconst workspace = await resolveAgentWorkspace(root);\n\t\tthis.agentWorkspace = workspace.path;\n\t\tthis.agentWorkspaceNote = workspace.fallback ? (workspace.reason ?? '') : '';\n\t\tconst r = await bridge.start({ ...opts, cwd: workspace.path });\n\t\tif (conversation !== this.conversation) return;\n\t\tif (r.ok) this.agent = r.agent;\n\t\telse {\n\t\t\tthis.state = r.reason;\n\t\t\tthis.program = r.program ?? '';\n\t\t}\n\t}",
+    "replace": "\t\t// 先解析代理工作区：默认论文文件夹，设置里 custom 且目录有效时用自定义目录。\n\t\t// 会话用这个目录对应的 DSH Workspace 创建，DSH 侧栏才能看到。\n\t\tconst workspace = this.provider === 'custom' ? { path: root, fallback: false, reason: '' } : await resolveAgentWorkspace(root);\n\t\tif (conversation !== this.conversation) return;\n\t\tthis.agentWorkspace = workspace.path;\n\t\tthis.agentWorkspaceNote = workspace.fallback ? (workspace.reason ?? '') : '';\n\t\ttry {\n\t\t\tconst r = await bridge.start({ ...opts, cwd: workspace.path });\n\t\t\tif (conversation !== this.conversation) return;\n\t\t\tif (r.ok) this.agent = r.agent;\n\t\t\telse {\n\t\t\t\tthis.state = r.reason;\n\t\t\t\tthis.program = r.program ?? '';\n\t\t\t\tif (r.detail) this.detail = r.detail;\n\t\t\t}\n\t\t} catch (error) {\n\t\t\tif (conversation !== this.conversation) return;\n\t\t\tthis.state = 'failed';\n\t\t\tthis.detail = String(error);\n\t\t}\n\t}"
+  },
+  {
+    "id": "agent.local-acp-turn-route",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\n\tasync send(text: string, attached: Attached[], images: PastedImage[] = []): Promise<void> {\n\t\tconst bridge = this.bridge();\n\t\tif (!bridge || this.state !== 'ready' || (!text.trim() && !images.length && !attached.length)) return;\n\t\tconst conversation = this.conversation;",
+    "replace": "\n\tasync send(text: string, attached: Attached[], images: PastedImage[] = []): Promise<void> {\n\t\tconst bridge = this.activeBridge;\n\t\tif (!bridge || this.state !== 'ready' || (!text.trim() && !images.length && !attached.length)) return;\n\t\tconst conversation = this.conversation;"
+  },
+  {
+    "id": "agent.local-acp-controls-route",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\t\tthis.flushText();\n\t\tthis.stopAsked = true;\n\t\tthis.bridge()?.cancel();\n\t}\n\n\tanswer(id: string, optionId: string | null): void {\n\t\tthis.bridge()?.answer(id, optionId);\n\t}\n\n\tsetConfig(id: string, value: string): void {\n\t\tthis.config = this.config.map((o) => (o.id === id ? { ...o, currentValue: value } : o));\n\t\tvoid this.bridge()?.setConfig(id, value);\n\t}\n\n\tasync listChats(): Promise<void> {\n\t\tconst bridge = this.bridge();\n\t\tif (!bridge) return;\n\t\tconst conversation = this.conversation;",
+    "replace": "\t\tthis.flushText();\n\t\tthis.stopAsked = true;\n\t\tthis.activeBridge?.cancel();\n\t}\n\n\tanswer(id: string, optionId: string | null): void {\n\t\tthis.activeBridge?.answer(id, optionId);\n\t}\n\n\tsetConfig(id: string, value: string): void {\n\t\tthis.config = this.config.map((o) => (o.id === id ? { ...o, currentValue: value } : o));\n\t\tvoid this.activeBridge?.setConfig(id, value);\n\t}\n\n\tasync listChats(): Promise<void> {\n\t\tconst bridge = this.activeBridge;\n\t\tif (!bridge) return;\n\t\tconst conversation = this.conversation;"
+  },
+  {
+    "id": "agent.local-acp-history-route",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\t/** an earlier chat, which the agent replays into the panel */\n\tasync openChat(id: string): Promise<void> {\n\t\tconst bridge = this.bridge();\n\t\tif (!bridge || this.state !== 'ready' || id === this.chat) return;\n\t\tconst conversation = ++this.conversation;",
+    "replace": "\t/** an earlier chat, which the agent replays into the panel */\n\tasync openChat(id: string): Promise<void> {\n\t\tconst bridge = this.activeBridge;\n\t\tif (!bridge || this.state !== 'ready' || id === this.chat) return;\n\t\tconst conversation = ++this.conversation;"
+  },
+  {
+    "id": "agent.local-acp-provider-close",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\tclose(): void {\n\t\tthis.discardText();\n\t\tthis.bridge()?.close();\n\t\tthis.conversation += 1;\n\t\tthis.root = null;",
+    "replace": "\tclose(): void {\n\t\tthis.discardText();\n\t\tthis.unsubscribe?.();\n\t\tthis.unsubscribe = null;\n\t\tthis.activeBridge?.close();\n\t\tthis.activeBridge = undefined;\n\t\tthis.conversation += 1;\n\t\tthis.root = null;"
+  },
+  {
+    "id": "agent.local-acp-stale-agent",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "\tconst root = agentSession.root;\n\tconst ticked = settings.current.agentPanelAgents;\n\tconst unticked = !!ticked && !!agentSession.agent && !ticked.includes(agentSession.agent);\n\treturn !!root && (panelTabOff() || unticked || agentUnavailable() !== null || root !== workspaceRoot.current);\n}",
+    "replace": "\tconst root = agentSession.root;\n\tconst ticked = settings.current.agentPanelAgents;\n\tconst unticked = agentSession.provider !== 'custom' && !!ticked && !!agentSession.agent && !ticked.includes(agentSession.agent);\n\treturn !!root && (panelTabOff() || unticked || agentUnavailable() !== null || root !== workspaceRoot.current);\n}"
+  },
+  {
+    "id": "agent.local-acp-agent-label",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/agentSession.svelte.ts",
+    "search": "/** the agent the tab names: the one running, else the one chosen */\nexport function shownAgent(): PanelAgent | '' {\n\treturn agentSession.agent ?? settings.current.agentPanel ?? '';\n}\n",
+    "replace": "/** the agent the tab names: the one running, else the one chosen */\nexport function shownAgent(): PanelAgent | '' {\n\treturn agentSession.agent ?? (agentSession.provider === 'custom' ? 'custom' : (settings.current.agentPanel ?? ''));\n}\n"
+  },
+  {
+    "id": "agent.local-acp-selector-import",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/AgentPane.svelte",
+    "search": "\timport { agentUnavailable } from '../agentAvailability';\n\timport { agentLabel } from '../agentNames';\n\timport { tip } from '$lib/components/tooltip.svelte';\n",
+    "replace": "\timport { agentUnavailable } from '../agentAvailability';\n\timport { agentLabel } from '../agentNames';\n\timport { localAcpBridge } from '../acpBridge';\n\timport { m } from '$lib/paraglide/messages';\n\timport { tip } from '$lib/components/tooltip.svelte';\n"
+  },
+  {
+    "id": "agent.local-acp-provider-selector",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/AgentPane.svelte",
+    "search": "\t<header class=\"border-surface-200-800 flex shrink-0 items-center gap-2 border-b px-2 py-1\">\n\t\t<Bot class=\"size-4 opacity-70\" />\n\t\t<span class=\"truncate text-xs font-medium\">{title}</span>\n\t\t{#if agentSession.history && agentSession.chats.length}\n\t\t\t<span class=\"text-muted shrink-0 text-[10px]\">{agentSession.chats.length}</span>\n\t\t{/if}\n\t\t<span class=\"flex-1\"></span>\n\t\t{#if agentSession.history}\n\t\t\t<!-- 开新对话就放在历史入口旁边：真建一条全新会话，当前会话保留在 DSH 侧栏 -->\n\t\t\t<button\n\t\t\t\tclass=\"btn-icon btn-icon-sm\"",
+    "replace": "\t<header class=\"border-surface-200-800 flex shrink-0 items-center gap-2 border-b px-2 py-1\">\n\t\t<Bot class=\"size-4 opacity-70\" />\n\t\t{#if !blocked && localAcpBridge()}\n\t\t\t<select\n\t\t\t\tclass=\"max-w-44 truncate bg-transparent text-xs font-medium\"\n\t\t\t\taria-label={m.agent_panel_choose()}\n\t\t\t\tvalue={agentSession.provider}\n\t\t\t\tdisabled={agentSession.state === 'starting' || agentSession.state === 'working'}\n\t\t\t\tonchange={(event) => void agentSession.selectProvider(event.currentTarget.value === 'custom' ? 'custom' : 'dsh')}\n\t\t\t>\n\t\t\t\t<option value=\"dsh\">{agentLabel('dsh')}</option>\n\t\t\t\t<option value=\"custom\">{agentSession.provider === 'custom' && agentSession.name ? agentSession.name : 'Local ACP'}</option>\n\t\t\t</select>\n\t\t{:else}\n\t\t\t<span class=\"truncate text-xs font-medium\">{title}</span>\n\t\t{/if}\n\t\t{#if agentSession.history && agentSession.chats.length}\n\t\t\t<span class=\"text-muted shrink-0 text-[10px]\">{agentSession.chats.length}</span>\n\t\t{/if}\n\t\t<span class=\"flex-1\"></span>\n\t\t{#if agentSession.history || agentSession.provider === 'custom'}\n\t\t\t<button\n\t\t\t\tclass=\"btn-icon btn-icon-sm\""
+  },
+  {
+    "id": "agent.local-acp-prompt-provider",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/AgentPanel.svelte",
+    "search": "\t\t\t<AgentPromptBox\n\t\t\t\t{agent}\n\t\t\t\tworking={agentSession.state === 'working'}\n\t\t\t\tfile={activeFilePath.current}",
+    "replace": "\t\t\t<AgentPromptBox\n\t\t\t\t{agent}\n\t\t\t\tlocalAcp={agentSession.provider === 'custom'}\n\t\t\t\tworking={agentSession.state === 'working'}\n\t\t\t\tfile={activeFilePath.current}"
+  },
+  {
+    "id": "agent.local-acp-prompt-props",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\ttype Props = {\n\t\tagent: string;\n\t\tworking: boolean;\n\t\tfile: string | null;",
+    "replace": "\ttype Props = {\n\t\tagent: string;\n\t\tlocalAcp: boolean;\n\t\tworking: boolean;\n\t\tfile: string | null;"
+  },
+  {
+    "id": "agent.local-acp-native-model",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\n\t$effect(() => {\n\t\tif (nativeSession?.modelCatalog) {\n\t\t\tvoid nativeSession",
+    "replace": "\n\t$effect(() => {\n\t\tif (props.localAcp) return;\n\t\tif (nativeSession?.modelCatalog) {\n\t\t\tvoid nativeSession"
+  },
+  {
+    "id": "agent.local-acp-native-permission",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\tconst permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);\n\t$effect(() => {\n\t\tloadPermission();\n\t});\n\tfunction applyPermission(preset: string): void {",
+    "replace": "\tconst permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);\n\t$effect(() => {\n\t\tif (!props.localAcp) loadPermission();\n\t});\n\tfunction applyPermission(preset: string): void {"
+  },
+  {
+    "id": "agent.local-acp-native-toolbar",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\t\t\t\tonAttachFile={() => (detached = null)}\n\t\t\t/>\n\t\t\t{#if modelData && modelGroups.length}\n\t\t\t\t<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->\n\t\t\t\t<MenuDropdown",
+    "replace": "\t\t\t\tonAttachFile={() => (detached = null)}\n\t\t\t/>\n\t\t\t{#if !props.localAcp && modelData && modelGroups.length}\n\t\t\t\t<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->\n\t\t\t\t<MenuDropdown"
+  },
+  {
+    "id": "agent.local-acp-native-dialog",
+    "why": "Route the opt-in local ACP provider independently of native DSH.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\t</div>\n\t{#if images.refused}<p class=\"text-muted mt-1 px-1 text-xs\">{m.agent_panel_no_images({ agent: props.agent })}</p>{/if}\n\t<PermissionConfirm />\n</div>",
+    "replace": "\t</div>\n\t{#if images.refused}<p class=\"text-muted mt-1 px-1 text-xs\">{m.agent_panel_no_images({ agent: props.agent })}</p>{/if}\n\t{#if !props.localAcp}<PermissionConfirm />{/if}\n</div>"
   },
 
   // ---------- 布局：横向三栏 ----------
