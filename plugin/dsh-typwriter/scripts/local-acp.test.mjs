@@ -75,8 +75,10 @@ async function setup(t) {
   const launch = localAcpLaunch(JSON.stringify([process.execPath, '--input-type=module', '--eval', agent, '--', 'literal $HOME; &']));
   const host = new AcpHost((_, event) => events.emit(event.type, event), { ...launch, local: true, workspace: () => root });
   t.after(async () => {
+    const closed = host.child && once(host.child, 'close');
     host.close();
-    await rm(cwd, { recursive: true, force: true });
+    await closed;
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5 });
   });
   return { host, events, cwd, setRoot: (value) => (root = value) };
 }
