@@ -26,24 +26,38 @@ export const PATCHES = [
     "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
     "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
     "search": "\timport AgentContextUsage from './AgentContextUsage.svelte';\n\timport { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';\n\timport { runsCommand } from '../../slashMatch';\n\timport { attachedKey } from '../../attach/attached';\n\timport { EditorSelection } from '../../attach/editorSelection.svelte';\n\timport { ImageAttachments } from '../../attach/imageAttachments.svelte';",
-    "replace": "\timport AgentContextUsage from './AgentContextUsage.svelte';\n\timport { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';\n\timport { runsCommand } from '../../slashMatch';\n\timport { hasPaperVersions, paperBindingEvent, parsePaperBindingCommand } from '$lib/workspace/paperVersions';\n\timport { workspaceRoot } from '$lib/workspace/workspaceStore';\n\timport { fileMode } from '$lib/workspace/fileMode.svelte';\n\timport { attachedKey } from '../../attach/attached';\n\timport { EditorSelection } from '../../attach/editorSelection.svelte';\n\timport { ImageAttachments } from '../../attach/imageAttachments.svelte';"
+    "replace": "\timport AgentContextUsage from './AgentContextUsage.svelte';\n\timport { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';\n\timport { runsCommand } from '../../slashMatch';\n\timport { paperBindingCommands, runPaperBindingCommand } from './paperBindingCommand';\n\timport { attachedKey } from '../../attach/attached';\n\timport { EditorSelection } from '../../attach/editorSelection.svelte';\n\timport { ImageAttachments } from '../../attach/imageAttachments.svelte';"
   },
   {
     "id": "paper.agent-prompt-box-2",
     "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
     "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
     "search": "\t\tif (injected) text = injected;\n\t});\n\tconst images = new ImageAttachments(() => props.takesImages);\n\tconst slash = new SlashMenu(\n\t\t() => text,\n\t\t() => props.commands\n\t);\n\tconst menuId = $props.id();\n\tconst selected = new EditorSelection();",
-    "replace": "\t\tif (injected) text = injected;\n\t});\n\tconst images = new ImageAttachments(() => props.takesImages);\n\tconst canConnectPaper = $derived(hasPaperVersions() && !!workspaceRoot.current && !fileMode.current);\n\tconst commands = $derived<AgentCommand[]>(\n\t\tcanConnectPaper\n\t\t\t? [{ name: '连接仓库', description: '打开论文仓库的受控连接流程', hint: '仓库地址（可选）' }, ...props.commands]\n\t\t\t: props.commands\n\t);\n\tconst slash = new SlashMenu(\n\t\t() => text,\n\t\t() => commands\n\t);\n\tconst menuId = $props.id();\n\tconst selected = new EditorSelection();"
+    "replace": "\t\tif (injected) text = injected;\n\t});\n\tconst images = new ImageAttachments(() => props.takesImages);\n\tconst commands = $derived(paperBindingCommands(props.commands));\n\tconst slash = new SlashMenu(\n\t\t() => text,\n\t\t() => commands\n\t);\n\tconst menuId = $props.id();\n\tconst selected = new EditorSelection();"
   },
   {
     "id": "paper.agent-prompt-box-3",
     "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
     "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
-    "search": "\n\tfunction send(): void {\n\t\tif (props.working || empty) return;\n\t\tprops.onSend(text, allAttached, images.list);\n\t\ttext = '';\n\t\timages.clear();\n\t\textras = [];",
-    "replace": "\n\tfunction send(): void {\n\t\tif (props.working || empty) return;\n\t\tconst request = canConnectPaper ? parsePaperBindingCommand(text) : null;\n\t\tif (request) window.dispatchEvent(new CustomEvent(paperBindingEvent, { detail: request }));\n\t\telse props.onSend(text, allAttached, images.list);\n\t\ttext = '';\n\t\timages.clear();\n\t\textras = [];"
+    "search": "\tlet detached = $state<string | null>(null);\n\tconst attached = $derived.by((): Attached | null => {\n\t\t// a command goes alone: the agent runs one only when its text comes by itself\n\t\tif (!props.file || runsCommand(text, props.commands)) return null;\n\t\tconst lines = props.takesSelection && selected.current?.path === props.file ? selected.current.lines : null;\n\t\tconst a = { path: props.file, lines };\n\t\treturn attachedKey(a) === detached ? null : a;",
+    "replace": "\tlet detached = $state<string | null>(null);\n\tconst attached = $derived.by((): Attached | null => {\n\t\t// a command goes alone: the agent runs one only when its text comes by itself\n\t\tif (!props.file || runsCommand(text, commands)) return null;\n\t\tconst lines = props.takesSelection && selected.current?.path === props.file ? selected.current.lines : null;\n\t\tconst a = { path: props.file, lines };\n\t\treturn attachedKey(a) === detached ? null : a;"
   },
   {
     "id": "paper.agent-prompt-box-4",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\n\tfunction send(): void {\n\t\tif (props.working || empty) return;\n\t\tprops.onSend(text, allAttached, images.list);\n\t\ttext = '';\n\t\timages.clear();\n\t\textras = [];",
+    "replace": "\n\tfunction send(): void {\n\t\tif (props.working || empty) return;\n\t\tif (!runPaperBindingCommand(text)) props.onSend(text, allAttached, images.list);\n\t\ttext = '';\n\t\timages.clear();\n\t\textras = [];"
+  },
+  {
+    "id": "paper.agent-prompt-box-5",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\t\t\t\t<AgentAddMenu\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\ttakesImages={props.takesImages}\n\t\t\t\t\tcanAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}\n\t\t\t\t\tonImages={(files) => images.add(files)}\n\t\t\t\t\tonAttachFile={() => (detached = null)}\n\t\t\t\t/>",
+    "replace": "\t\t\t\t<AgentAddMenu\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\ttakesImages={props.takesImages}\n\t\t\t\t\tcanAttachFile={!!props.file && !attached && !runsCommand(text, commands)}\n\t\t\t\t\tonImages={(files) => images.add(files)}\n\t\t\t\t\tonAttachFile={() => (detached = null)}\n\t\t\t\t/>"
+  },
+  {
+    "id": "paper.agent-prompt-box-6",
     "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
     "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
     "search": "\t\t\t{#if props.usage}\n\t\t\t\t<AgentContextUsage\n\t\t\t\t\tusage={props.usage}\n\t\t\t\t\tcommands={props.commands}\n\t\t\t\t\tworking={props.working}\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\tonCompact={() => props.onSend(COMPACT_CHAT_MESSAGE, [], [])}",

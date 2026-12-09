@@ -35,8 +35,13 @@
 	let dialogError = $state('');
 
 	const button = 'btn btn-xs preset-outlined-surface-200-800 hover:preset-tonal';
-	const dateText = (value: string) => new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
-	const changeText = (state: string) => (state === '??' || state.includes('A') ? '新增' : state.includes('D') ? '删除' : '修改');
+	function dateText(value: string) {
+		return new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+	}
+
+	function changeText(state: string) {
+		return state === '??' || state.includes('A') ? '新增' : state.includes('D') ? '删除' : '修改';
+	}
 
 	async function flushEdits() {
 		if (!(await flush())) throw new Error('unwritten');

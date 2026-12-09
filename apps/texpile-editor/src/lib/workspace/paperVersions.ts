@@ -30,20 +30,20 @@ type PaperOperations = {
 };
 
 type Reply<T> = { ok: true; value: T } | { ok: false; code: string };
-declare global {
-	interface Window {
-		typwriterPaperVersions?: (action: string, root: string, input?: unknown) => Promise<Reply<unknown>>;
-	}
-}
+type PaperWindow = Window & {
+	typwriterPaperVersions?: (action: string, root: string, input?: unknown) => Promise<Reply<unknown>>;
+};
 
-export const hasPaperVersions = (): boolean => typeof window !== 'undefined' && typeof window.typwriterPaperVersions === 'function';
+export function hasPaperVersions(): boolean {
+	return typeof window !== 'undefined' && typeof (window as PaperWindow).typwriterPaperVersions === 'function';
+}
 
 export async function paperVersions<K extends keyof PaperOperations>(
 	action: K,
 	root: string,
 	input: PaperOperations[K][0]
 ): Promise<PaperOperations[K][1]> {
-	const result = await window.typwriterPaperVersions?.(action, root, input);
+	const result = await (window as PaperWindow).typwriterPaperVersions?.(action, root, input);
 	if (!result) throw new Error('unsupported');
 	if (!result.ok) throw new Error(result.code);
 	return result.value as PaperOperations[K][1];

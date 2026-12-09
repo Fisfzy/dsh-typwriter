@@ -15,9 +15,7 @@
 	import AgentContextUsage from './AgentContextUsage.svelte';
 	import { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';
 	import { runsCommand } from '../../slashMatch';
-	import { hasPaperVersions, paperBindingEvent, parsePaperBindingCommand } from '$lib/workspace/paperVersions';
-	import { workspaceRoot } from '$lib/workspace/workspaceStore';
-	import { fileMode } from '$lib/workspace/fileMode.svelte';
+	import { paperBindingCommands, runPaperBindingCommand } from './paperBindingCommand';
 	import { attachedKey } from '../../attach/attached';
 	import { EditorSelection } from '../../attach/editorSelection.svelte';
 	import { ImageAttachments } from '../../attach/imageAttachments.svelte';
@@ -57,12 +55,7 @@
 		if (injected) text = injected;
 	});
 	const images = new ImageAttachments(() => props.takesImages);
-	const canConnectPaper = $derived(hasPaperVersions() && !!workspaceRoot.current && !fileMode.current);
-	const commands = $derived<AgentCommand[]>(
-		canConnectPaper
-			? [{ name: '连接仓库', description: '打开论文仓库的受控连接流程', hint: '仓库地址（可选）' }, ...props.commands]
-			: props.commands
-	);
+	const commands = $derived(paperBindingCommands(props.commands));
 	const slash = new SlashMenu(
 		() => text,
 		() => commands
@@ -74,7 +67,7 @@
 	let detached = $state<string | null>(null);
 	const attached = $derived.by((): Attached | null => {
 		// a command goes alone: the agent runs one only when its text comes by itself
-		if (!props.file || runsCommand(text, props.commands)) return null;
+		if (!props.file || runsCommand(text, commands)) return null;
 		const lines = props.takesSelection && selected.current?.path === props.file ? selected.current.lines : null;
 		const a = { path: props.file, lines };
 		return attachedKey(a) === detached ? null : a;
@@ -87,9 +80,7 @@
 
 	function send(): void {
 		if (props.working || empty) return;
-		const request = canConnectPaper ? parsePaperBindingCommand(text) : null;
-		if (request) window.dispatchEvent(new CustomEvent(paperBindingEvent, { detail: request }));
-		else props.onSend(text, allAttached, images.list);
+		if (!runPaperBindingCommand(text)) props.onSend(text, allAttached, images.list);
 		text = '';
 		images.clear();
 		extras = [];
@@ -368,7 +359,7 @@
 				<AgentAddMenu
 					agent={props.agent}
 					takesImages={props.takesImages}
-					canAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}
+					canAttachFile={!!props.file && !attached && !runsCommand(text, commands)}
 					onImages={(files) => images.add(files)}
 					onAttachFile={() => (detached = null)}
 				/>
