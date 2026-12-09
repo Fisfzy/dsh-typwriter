@@ -312,7 +312,14 @@
 		replaceInFolder: makeFolderReplace(replaceWiring)
 	};
 	const actions = makeMainActions(actionDeps);
-	const chromeActions = makeChromeActions(actionDeps);
+	const chromeActions = {
+		...makeChromeActions(actionDeps),
+		flushPaperEdits: async () => {
+			await saver.flushAndWait();
+			return saver.stranded().length === 0;
+		},
+		openClonedPaper: (path: string) => void files.folder.open(path)
+	};
 
 	// the Ctrl+K palette. Registered rather than passed down: it reaches roughly a dozen of these
 	// actions, and threading that through WorkspaceChrome and WorkspaceMain to a dialog would touch

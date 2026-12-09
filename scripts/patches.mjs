@@ -22,6 +22,132 @@ const APP = "apps/texpile-editor/src";
 /** @type {{id:string, why:string, file:string, search:string, replace:string}[]} */
 export const PATCHES = [
   {
+    "id": "paper.agent-prompt-box-1",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\timport AgentImagePill from '../AgentImagePill.svelte';\n\timport { configOptionButton, configOptionMenu } from './configOptionMenu';\n\timport { reasoningEffortLabel, reasoningEffortOptions, type CatalogEffort } from './reasoningEffortOptions';\n\timport { SlashMenu } from './slashMenu.svelte';\n\timport AgentCommandMenu from './AgentCommandMenu.svelte';\n\timport AgentAddMenu from './AgentAddMenu.svelte';\n\timport AgentContextUsage from './AgentContextUsage.svelte';\n\timport { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';\n\timport { runsCommand } from '../../slashMatch';\n\timport { attachedKey } from '../../attach/attached';\n\timport { EditorSelection } from '../../attach/editorSelection.svelte';\n\timport { ImageAttachments } from '../../attach/imageAttachments.svelte';",
+    "replace": "\timport AgentImagePill from '../AgentImagePill.svelte';\n\timport { configOptionButton, configOptionMenu } from './configOptionMenu';\n\timport { reasoningEffortLabel, reasoningEffortOptions, type CatalogEffort } from './reasoningEffortOptions';\n\timport AgentCommandMenu from './AgentCommandMenu.svelte';\n\timport AgentAddMenu from './AgentAddMenu.svelte';\n\timport AgentContextUsage from './AgentContextUsage.svelte';\n\timport { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';\n\timport { runsCommand } from '../../slashMatch';\n\timport { createPaperPrompt } from './paperBindingCommand';\n\timport { attachedKey } from '../../attach/attached';\n\timport { EditorSelection } from '../../attach/editorSelection.svelte';\n\timport { ImageAttachments } from '../../attach/imageAttachments.svelte';"
+  },
+  {
+    "id": "paper.agent-prompt-box-2",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\t\tif (injected) text = injected;\n\t});\n\tconst images = new ImageAttachments(() => props.takesImages);\n\tconst slash = new SlashMenu(\n\t\t() => text,\n\t\t() => props.commands\n\t);\n\tconst menuId = $props.id();\n\tconst selected = new EditorSelection();\n\t$effect(() => selected.watch());",
+    "replace": "\t\tif (injected) text = injected;\n\t});\n\tconst images = new ImageAttachments(() => props.takesImages);\n\tconst paper = createPaperPrompt(() => props.commands);\n\tconst slash = paper.slash(() => text);\n\tconst menuId = $props.id();\n\tconst selected = new EditorSelection();\n\t$effect(() => selected.watch());"
+  },
+  {
+    "id": "paper.agent-prompt-box-3",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\tlet detached = $state<string | null>(null);\n\tconst attached = $derived.by((): Attached | null => {\n\t\t// a command goes alone: the agent runs one only when its text comes by itself\n\t\tif (!props.file || runsCommand(text, props.commands)) return null;\n\t\tconst lines = props.takesSelection && selected.current?.path === props.file ? selected.current.lines : null;\n\t\tconst a = { path: props.file, lines };\n\t\treturn attachedKey(a) === detached ? null : a;",
+    "replace": "\tlet detached = $state<string | null>(null);\n\tconst attached = $derived.by((): Attached | null => {\n\t\t// a command goes alone: the agent runs one only when its text comes by itself\n\t\tif (!props.file || runsCommand(text, paper.commands)) return null;\n\t\tconst lines = props.takesSelection && selected.current?.path === props.file ? selected.current.lines : null;\n\t\tconst a = { path: props.file, lines };\n\t\treturn attachedKey(a) === detached ? null : a;"
+  },
+  {
+    "id": "paper.agent-prompt-box-4",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\n\tfunction send(): void {\n\t\tif (props.working || empty) return;\n\t\tprops.onSend(text, allAttached, images.list);\n\t\ttext = '';\n\t\timages.clear();\n\t\textras = [];",
+    "replace": "\n\tfunction send(): void {\n\t\tif (props.working || empty) return;\n\t\tif (!paper.run(text)) props.onSend(text, allAttached, images.list);\n\t\ttext = '';\n\t\timages.clear();\n\t\textras = [];"
+  },
+  {
+    "id": "paper.agent-prompt-box-5",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\t\t\t\t<AgentAddMenu\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\ttakesImages={props.takesImages}\n\t\t\t\t\tcanAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}\n\t\t\t\t\tonImages={(files) => images.add(files)}\n\t\t\t\t\tonAttachFile={() => (detached = null)}\n\t\t\t\t/>",
+    "replace": "\t\t\t\t<AgentAddMenu\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\ttakesImages={props.takesImages}\n\t\t\t\t\tcanAttachFile={!!props.file && !attached && !runsCommand(text, paper.commands)}\n\t\t\t\t\tonImages={(files) => images.add(files)}\n\t\t\t\t\tonAttachFile={() => (detached = null)}\n\t\t\t\t/>"
+  },
+  {
+    "id": "paper.agent-prompt-box-6",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "\t\t\t{#if props.usage}\n\t\t\t\t<AgentContextUsage\n\t\t\t\t\tusage={props.usage}\n\t\t\t\t\tcommands={props.commands}\n\t\t\t\t\tworking={props.working}\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\tonCompact={() => props.onSend(COMPACT_CHAT_MESSAGE, [], [])}",
+    "replace": "\t\t\t{#if props.usage}\n\t\t\t\t<AgentContextUsage\n\t\t\t\t\tusage={props.usage}\n\t\t\t\t\tcommands={paper.commands}\n\t\t\t\t\tworking={props.working}\n\t\t\t\t\tagent={props.agent}\n\t\t\t\t\tonCompact={() => props.onSend(COMPACT_CHAT_MESSAGE, [], [])}"
+  },
+  {
+    "id": "paper.agent-pane-1",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/AgentPane.svelte",
+    "search": "\timport { Bot, History, MessageSquarePlus, X } from '@lucide/svelte';\n\timport { Popover, Portal } from '@skeletonlabs/skeleton-svelte';\n\timport AgentPanel from './AgentPanel.svelte';\n\timport AgentHistoryList from './AgentHistoryList.svelte';\n\timport { agentSession, restartAgentSession } from '../agentSession.svelte';\n\timport { agentUnavailable } from '../agentAvailability';",
+    "replace": "\timport { Bot, History, MessageSquarePlus, X } from '@lucide/svelte';\n\timport { Popover, Portal } from '@skeletonlabs/skeleton-svelte';\n\timport AgentPanel from './AgentPanel.svelte';\n\timport AgentPaperBinding from './AgentPaperBinding.svelte';\n\timport { paperAssistant } from '$lib/workspace/paperAssistant.svelte';\n\timport { workspaceRoot } from '$lib/workspace/workspaceStore';\n\timport AgentHistoryList from './AgentHistoryList.svelte';\n\timport { agentSession, restartAgentSession } from '../agentSession.svelte';\n\timport { agentUnavailable } from '../agentAvailability';"
+  },
+  {
+    "id": "paper.agent-pane-2",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/AgentPane.svelte",
+    "search": "\tlet { width = 420, onStartResize, onResizeByKey, onClose }: Props = $props();\n\n\tconst blocked = $derived(agentUnavailable());\n\tconst agentName = $derived(agentSession.agent ? agentLabel(agentSession.agent) : null);\n</script>\n",
+    "replace": "\tlet { width = 420, onStartResize, onResizeByKey, onClose }: Props = $props();\n\n\tconst blocked = $derived(agentUnavailable());\n\tconst paperTask = $derived(paperAssistant.task?.root === workspaceRoot.current ? paperAssistant.task : null);\n\tconst agentName = $derived(agentSession.agent ? agentLabel(agentSession.agent) : null);\n</script>\n"
+  },
+  {
+    "id": "paper.agent-pane-3",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/AgentPane.svelte",
+    "search": "\t\t\t<X class=\"size-4\" />\n\t\t</button>\n\t</header>\n\t{#if blocked}\n\t\t<div class=\"text-muted p-3 text-xs\">\n\t\t\t{blocked === 'desktop'",
+    "replace": "\t\t\t<X class=\"size-4\" />\n\t\t</button>\n\t</header>\n\t{#if paperTask}\n\t\t{#key paperTask}\n\t\t\t<AgentPaperBinding root={paperTask.root} request={paperTask.request} onClose={() => (paperAssistant.task = null)} />\n\t\t{/key}\n\t{/if}\n\t{#if blocked}\n\t\t<div class=\"text-muted p-3 text-xs\">\n\t\t\t{blocked === 'desktop'"
+  },
+  {
+    "id": "paper.workspace-chrome-1",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceChrome.svelte",
+    "search": "\timport LayoutControls from './titlebar/LayoutControls.svelte';\n\timport { documentControls } from '$lib/preview/documentControls.svelte';\n\timport WorkspaceSidebar from './WorkspaceSidebar.svelte';\n\timport RightRail from './RightRail.svelte';\n\timport ReviewPane from './ReviewPane.svelte';\n\timport SnippetPatternsBar from './SnippetPatternsBar.svelte';",
+    "replace": "\timport LayoutControls from './titlebar/LayoutControls.svelte';\n\timport { documentControls } from '$lib/preview/documentControls.svelte';\n\timport WorkspaceSidebar from './WorkspaceSidebar.svelte';\n\timport { hasPaperVersions, paperBindingEvent } from '$lib/workspace/paperVersions';\n\timport { paperAssistant } from '$lib/workspace/paperAssistant.svelte';\n\timport RightRail from './RightRail.svelte';\n\timport ReviewPane from './ReviewPane.svelte';\n\timport SnippetPatternsBar from './SnippetPatternsBar.svelte';"
+  },
+  {
+    "id": "paper.workspace-chrome-2",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceChrome.svelte",
+    "search": "\n\t// the AGENT pane can run here: the bridge exists and AI is not turned off (same gate as LayoutControls)\n\tconst agentOn = $derived(!panelTabOff() && !!acpBridge());\n\n\t// 一进工作区就后台预拉起 dsh：acp 冷启动实测 9-16s（冷盘 + Defender 扫描 + 插件装载），\n\t// 等用户点开 AGENT 面板再起就是一段转圈；prewarm 幂等，面板真开时直接复用待命进程。",
+    "replace": "\n\t// the AGENT pane can run here: the bridge exists and AI is not turned off (same gate as LayoutControls)\n\tconst agentOn = $derived(!panelTabOff() && !!acpBridge());\n\n\tfunction openAssistantPaperBinding(event: Event) {\n\t\tif (!hasPaperVersions() || guest || fileMode.current || !workspaceRoot.current || !(event instanceof CustomEvent)) return;\n\t\tpaperAssistant.task = { root: workspaceRoot.current, request: event.detail };\n\t\tlayout.setAgentPane(true);\n\t}\n\n\t$effect(() => {\n\t\twindow.addEventListener(paperBindingEvent, openAssistantPaperBinding);\n\t\treturn () => window.removeEventListener(paperBindingEvent, openAssistantPaperBinding);\n\t});\n\n\t// 一进工作区就后台预拉起 dsh：acp 冷启动实测 9-16s（冷盘 + Defender 扫描 + 插件装载），\n\t// 等用户点开 AGENT 面板再起就是一段转圈；prewarm 幂等，面板真开时直接复用待命进程。"
+  },
+  {
+    "id": "paper.workspace-chrome-3",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceChrome.svelte",
+    "search": "\t\t\t{guest}\n\t\t\tbind:view={layout.sidebarView}\n\t\t\tscmBusy={scm.busy}\n\t\t\t{toc}\n\t\t\ttocFraction={layout.tocFraction}\n\t\t\thistoryFraction={layout.historyFraction}",
+    "replace": "\t\t\t{guest}\n\t\t\tbind:view={layout.sidebarView}\n\t\t\tscmBusy={scm.busy}\n\t\t\tflushPaperEdits={actions.flushPaperEdits}\n\t\t\topenClonedPaper={actions.openClonedPaper}\n\t\t\t{toc}\n\t\t\ttocFraction={layout.tocFraction}\n\t\t\thistoryFraction={layout.historyFraction}"
+  },
+  {
+    "id": "paper.workspace-sidebar-1",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceSidebar.svelte",
+    "search": "\timport FileTree from '$lib/filetree/FileTree.svelte';\n\timport GlobalSearch from '$lib/search/GlobalSearch.svelte';\n\timport type { ReplaceSpec } from '$lib/search/replaceInFiles';\n\timport SourceControlPanel from '$lib/workspace/scm/ui/SourceControlPanel.svelte';\n\timport TableOfContents from './TableOfContents.svelte';\n\timport SidebarIconButton from './SidebarIconButton.svelte';",
+    "replace": "\timport FileTree from '$lib/filetree/FileTree.svelte';\n\timport GlobalSearch from '$lib/search/GlobalSearch.svelte';\n\timport type { ReplaceSpec } from '$lib/search/replaceInFiles';\n\timport { hasPaperVersions } from '$lib/workspace/paperVersions';\n\timport PaperVersionsPanel from './PaperVersionsPanel.svelte';\n\timport SourceControlPanel from '$lib/workspace/scm/ui/SourceControlPanel.svelte';\n\timport TableOfContents from './TableOfContents.svelte';\n\timport SidebarIconButton from './SidebarIconButton.svelte';"
+  },
+  {
+    "id": "paper.workspace-sidebar-2",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceSidebar.svelte",
+    "search": "\t\tguest: boolean;\n\t\tview: 'explorer' | 'scm' | 'search';\n\t\tscmBusy: boolean;\n\t\t/** what the Contents pane under the tree lists */\n\t\ttoc: TocList;\n\t\ttocFraction: number;",
+    "replace": "\t\tguest: boolean;\n\t\tview: 'explorer' | 'scm' | 'search';\n\t\tscmBusy: boolean;\n\t\tflushPaperEdits: () => Promise<boolean>;\n\t\topenClonedPaper: (path: string) => void;\n\t\t/** what the Contents pane under the tree lists */\n\t\ttoc: TocList;\n\t\ttocFraction: number;"
+  },
+  {
+    "id": "paper.workspace-sidebar-3",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceSidebar.svelte",
+    "search": "\t\tguest,\n\t\tview = $bindable(),\n\t\tscmBusy,\n\t\ttoc,\n\t\ttocFraction,\n\t\thistoryFraction,",
+    "replace": "\t\tguest,\n\t\tview = $bindable(),\n\t\tscmBusy,\n\t\tflushPaperEdits,\n\t\topenClonedPaper,\n\t\ttoc,\n\t\ttocFraction,\n\t\thistoryFraction,"
+  },
+  {
+    "id": "paper.workspace-sidebar-4",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceSidebar.svelte",
+    "search": "\t\t\t\t\t{\n\t\t\t\t\t\tkey: 'scm',\n\t\t\t\t\t\ticon: GitBranch,\n\t\t\t\t\t\tlabel: m.wsview_source_control(),\n\t\t\t\t\t\tactive: view === 'scm',\n\t\t\t\t\t\t// not build output: it starts unticked, and every compile would leave a badge that never clears\n\t\t\t\t\t\tcount: gitChanges.current.filter((c) => !isBuildArtifact(c.path)).length,",
+    "replace": "\t\t\t\t\t{\n\t\t\t\t\t\tkey: 'scm',\n\t\t\t\t\t\ticon: GitBranch,\n\t\t\t\t\t\tlabel: hasPaperVersions() ? '论文版本' : m.wsview_source_control(),\n\t\t\t\t\t\tactive: view === 'scm',\n\t\t\t\t\t\t// not build output: it starts unticked, and every compile would leave a badge that never clears\n\t\t\t\t\t\tcount: gitChanges.current.filter((c) => !isBuildArtifact(c.path)).length,"
+  },
+  {
+    "id": "paper.workspace-sidebar-5",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceSidebar.svelte",
+    "search": "\t\t\t<!-- the panel owns its own scrolling: it is two regions with a splitter between them, each\n\t\t     scrolling on its own, and an outer scroller here would fight both -->\n\t\t\t<div class=\"min-h-0 flex-1\">\n\t\t\t\t<SourceControlPanel\n\t\t\t\t\troot={workspaceRoot.current ?? ''}\n\t\t\t\t\tisRepo={isGitRepo.current}\n\t\t\t\t\tparentRepo={parentRepoToConfirm(workspaceRoot.current, gitRepoRoot.current)}\n\t\t\t\t\tonUseParentRepo={() => void useParentRepoNow(workspaceRoot.current)}\n\t\t\t\t\tgitMissing={gitMissing.current}\n\t\t\t\t\tonRecheckGit={scmRecheckGit}\n\t\t\t\t\toperation={gitOperation.current}\n\t\t\t\t\tbranch={gitBranch.current}\n\t\t\t\t\ttracking={gitTracking.current}\n\t\t\t\t\tahead={gitAhead.current}\n\t\t\t\t\tbehind={gitBehind.current}\n\t\t\t\t\thasCommits={gitHasCommits.current}\n\t\t\t\t\tdetached={gitDetached.current}\n\t\t\t\t\tchanges={gitChanges.current}\n\t\t\t\t\thistory={gitHistory.current}\n\t\t\t\t\thistoryError={gitHistoryError.current}\n\t\t\t\t\thistoryHasMore={gitHistoryHasMore.current}\n\t\t\t\t\tonShowMoreHistory={() => void showMoreGitHistory(workspaceRoot.current)}\n\t\t\t\t\tbusy={scmBusy}\n\t\t\t\t\tonInit={scmInit}\n\t\t\t\t\tonDiscard={scmDiscard}\n\t\t\t\t\tonCommit={scmCommit}\n\t\t\t\t\tonRestore={scmRestore}\n\t\t\t\t\tonIgnoreArtifacts={scmIgnoreArtifacts}\n\t\t\t\t\tonCompare={scmCompare}\n\t\t\t\t\tonLoadChanges={scmChangesSince}\n\t\t\t\t\tonOpenDiff={scmOpenDiff}\n\t\t\t\t\tonRefresh={onRefreshGit}\n\t\t\t\t\tonPublish={scmPublish}\n\t\t\t\t\tonSync={scmSync}\n\t\t\t\t\tonOpenConflict={scmOpenConflict}\n\t\t\t\t\tonFinishCombine={scmFinishCombine}\n\t\t\t\t\tonCancelCombine={scmCancelCombine}\n\t\t\t\t\t{historyFraction}\n\t\t\t\t\tbind:splitEl={scmSplitEl}\n\t\t\t\t\t{onStartHistoryResize}\n\t\t\t\t\t{onResizeHistoryByKey}\n\t\t\t\t/>\n\t\t\t</div>\n\t\t{:else}\n\t\t\t<div class=\"flex min-h-0 flex-1 flex-col\" bind:this={splitEl}>",
+    "replace": "\t\t\t<!-- the panel owns its own scrolling: it is two regions with a splitter between them, each\n\t\t     scrolling on its own, and an outer scroller here would fight both -->\n\t\t\t<div class=\"min-h-0 flex-1\">\n\t\t\t\t{#if hasPaperVersions() && workspaceRoot.current}\n\t\t\t\t\t{#key workspaceRoot.current}\n\t\t\t\t\t\t<PaperVersionsPanel root={workspaceRoot.current} flush={flushPaperEdits} onClone={openClonedPaper} onChange={onRefreshTree} />\n\t\t\t\t\t{/key}\n\t\t\t\t{:else}\n\t\t\t\t\t<SourceControlPanel\n\t\t\t\t\t\troot={workspaceRoot.current ?? ''}\n\t\t\t\t\t\tisRepo={isGitRepo.current}\n\t\t\t\t\t\tparentRepo={parentRepoToConfirm(workspaceRoot.current, gitRepoRoot.current)}\n\t\t\t\t\t\tonUseParentRepo={() => void useParentRepoNow(workspaceRoot.current)}\n\t\t\t\t\t\tgitMissing={gitMissing.current}\n\t\t\t\t\t\tonRecheckGit={scmRecheckGit}\n\t\t\t\t\t\toperation={gitOperation.current}\n\t\t\t\t\t\tbranch={gitBranch.current}\n\t\t\t\t\t\ttracking={gitTracking.current}\n\t\t\t\t\t\tahead={gitAhead.current}\n\t\t\t\t\t\tbehind={gitBehind.current}\n\t\t\t\t\t\thasCommits={gitHasCommits.current}\n\t\t\t\t\t\tdetached={gitDetached.current}\n\t\t\t\t\t\tchanges={gitChanges.current}\n\t\t\t\t\t\thistory={gitHistory.current}\n\t\t\t\t\t\thistoryError={gitHistoryError.current}\n\t\t\t\t\t\thistoryHasMore={gitHistoryHasMore.current}\n\t\t\t\t\t\tonShowMoreHistory={() => void showMoreGitHistory(workspaceRoot.current)}\n\t\t\t\t\t\tbusy={scmBusy}\n\t\t\t\t\t\tonInit={scmInit}\n\t\t\t\t\t\tonDiscard={scmDiscard}\n\t\t\t\t\t\tonCommit={scmCommit}\n\t\t\t\t\t\tonRestore={scmRestore}\n\t\t\t\t\t\tonIgnoreArtifacts={scmIgnoreArtifacts}\n\t\t\t\t\t\tonCompare={scmCompare}\n\t\t\t\t\t\tonLoadChanges={scmChangesSince}\n\t\t\t\t\t\tonOpenDiff={scmOpenDiff}\n\t\t\t\t\t\tonRefresh={onRefreshGit}\n\t\t\t\t\t\tonPublish={scmPublish}\n\t\t\t\t\t\tonSync={scmSync}\n\t\t\t\t\t\tonOpenConflict={scmOpenConflict}\n\t\t\t\t\t\tonFinishCombine={scmFinishCombine}\n\t\t\t\t\t\tonCancelCombine={scmCancelCombine}\n\t\t\t\t\t\t{historyFraction}\n\t\t\t\t\t\tbind:splitEl={scmSplitEl}\n\t\t\t\t\t\t{onStartHistoryResize}\n\t\t\t\t\t\t{onResizeHistoryByKey}\n\t\t\t\t\t/>\n\t\t\t\t{/if}\n\t\t\t</div>\n\t\t{:else}\n\t\t\t<div class=\"flex min-h-0 flex-1 flex-col\" bind:this={splitEl}>"
+  },
+  {
+    "id": "paper.workspace-view-1",
+    "why": "接入 DSH 论文版本与受控远程连接，保留独立编辑器原有行为。",
+    "file": "apps/texpile-editor/src/views/workspace/WorkspaceView.svelte",
+    "search": "\t\treplaceInFolder: makeFolderReplace(replaceWiring)\n\t};\n\tconst actions = makeMainActions(actionDeps);\n\tconst chromeActions = makeChromeActions(actionDeps);\n\n\t// the Ctrl+K palette. Registered rather than passed down: it reaches roughly a dozen of these\n\t// actions, and threading that through WorkspaceChrome and WorkspaceMain to a dialog would touch",
+    "replace": "\t\treplaceInFolder: makeFolderReplace(replaceWiring)\n\t};\n\tconst actions = makeMainActions(actionDeps);\n\tconst chromeActions = {\n\t\t...makeChromeActions(actionDeps),\n\t\tflushPaperEdits: async () => {\n\t\t\tawait saver.flushAndWait();\n\t\t\treturn saver.stranded().length === 0;\n\t\t},\n\t\topenClonedPaper: (path: string) => void files.folder.open(path)\n\t};\n\n\t// the Ctrl+K palette. Registered rather than passed down: it reaches roughly a dozen of these\n\t// actions, and threading that through WorkspaceChrome and WorkspaceMain to a dialog would touch"
+  },
+  {
     "id": "typst.word-toolbar-1",
     "why": "Word-like text formatting controls while preserving Typst styles and the editor selection.",
     "file": "apps/texpile-editor/messages/de.json",

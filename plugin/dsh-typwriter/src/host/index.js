@@ -123,13 +123,13 @@ export default {
     const pickDirectory = async () => {
       const picker = ctx.get('directoryPicker');
       const capability = picker?.capability?.();
-      if (!capability) return null;
+      if (!capability) return undefined;
       if (capability.kind === 'native') {
         const result = await capability.pick(new AbortController().signal);
         return typeof result === 'string' && result ? result : null;
       }
       // browse 后端：本插件没有自己的目录浏览器，交给 DSH 侧入口（?root=）
-      return null;
+      return undefined;
     };
 
     const dispatch = createDispatch({
