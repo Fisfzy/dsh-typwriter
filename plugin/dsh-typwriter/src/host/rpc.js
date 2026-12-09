@@ -17,6 +17,7 @@ import { saveFileDialog } from './dialog.js';
 import { dshHome } from './state.js';
 import { preparedPreviewHtml } from './previewPage.js';
 import { findTinymist } from './programs.js';
+import { createPaperVersions } from './paper-versions.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -26,6 +27,7 @@ export function setOriginHint(h) {
 }
 
 export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
+  const paperVersions = createPaperVersions({ getActiveRoot: () => store.getActiveRoot(), pickDirectory });
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
   const agentHome = async () => {
     const s = await store.getSettings();
@@ -366,7 +368,8 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
       return null;
     },
 
-    // ---- Git：明确不支持，让面板降级而不是报错 ----
+    // ---- 论文版本 (DSH)；独立编辑器的源码管理接口仍为桩 ----
+    'paper:versions': paperVersions,
     'git:status': () => ({ ok: false, reason: 'not-a-repo' }),
     'git:show': () => ({ ok: false, error: 'unsupported' }),
     'git:identity': () => ({ ok: true, name: null, email: null }),
@@ -387,7 +390,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 
   async function call(fn, args) {
     if (typeof fn !== 'string') throw new Error('missing fn');
-    if (process.env.TYPWRITER_TRACE) {
+    if (process.env.TYPWRITER_TRACE && fn !== 'paper:versions') {
       console.log(`[rpc] ${fn} ${JSON.stringify(args || []).slice(0, 140)}`);
     }
     const h = handlers[fn];

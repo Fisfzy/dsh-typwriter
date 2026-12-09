@@ -74,7 +74,7 @@
   //  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
   //  - 其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
   //    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
-  var PATIENT = /^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check)/;
+  var PATIENT = /^(acp:|agent:|paper:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check)/;
   var IDEMPOTENT = /^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|identity)|debug:log)/;
   function invoke(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
@@ -548,6 +548,10 @@
     };
     showToast(messages[document.documentElement.lang] || messages.en);
   }
+
+  window.typwriterPaperVersions = function (action, root, input) {
+    return invoke('paper:versions', action, root, input || {});
+  };
 
   // ================= window.texpileNative =================
   window.texpileNative = {
