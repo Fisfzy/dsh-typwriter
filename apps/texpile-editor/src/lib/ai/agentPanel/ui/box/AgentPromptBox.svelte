@@ -3,6 +3,7 @@
 	// taken off, and so do images pasted, dropped or picked from the +; the agent's own settings (its permission mode,
 	// its model) sit beside the + as it offers them
 	import { ArrowUp, ArrowUpRight, ChevronDown, Square } from '@lucide/svelte';
+	import type { MenuTriggerProps } from '@skeletonlabs/skeleton-svelte';
 	import MenuDropdown from '$lib/menus/MenuDropdown.svelte';
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import AgentImagePill from '../AgentImagePill.svelte';
@@ -276,6 +277,18 @@
 	}
 </script>
 
+{#snippet settingTrigger(attrs: Parameters<NonNullable<MenuTriggerProps['element']>>[0], label: string, hint: string, name?: string)}
+	<button
+		{...attrs}
+		class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
+		aria-label={name}
+		use:tip={hint}
+	>
+		<span class="max-w-28 truncate">{label}</span>
+		<ChevronDown class="size-3 shrink-0" />
+	</button>
+{/snippet}
+
 <div class="@container px-3 pb-3">
 	{#if !text.trim() && !slash.open}
 		<!-- 预设快捷指令：空输入才出现，点一下填入，仍可编辑再发送 -->
@@ -351,14 +364,7 @@
 						}}
 					>
 						{#snippet trigger(attrs)}
-							<button
-								{...attrs}
-								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-								use:tip={'切换模型（新对话生效）'}
-							>
-								<span class="max-w-28 truncate">{currentModelLabel}</span>
-								<ChevronDown class="size-3 shrink-0" />
-							</button>
+							{@render settingTrigger(attrs, currentModelLabel, '切换模型（新对话生效）')}
 						{/snippet}
 					</MenuDropdown>
 					<MenuDropdown
@@ -367,26 +373,12 @@
 						onSelect={(v) => void applyModel({ reasoningEffort: v === '' ? null : String(v) })}
 					>
 						{#snippet trigger(attrs)}
-							<button
-								{...attrs}
-								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-								use:tip={'思考强度（新对话生效）'}
-							>
-								<span class="max-w-24 truncate">{currentEffortLabel}</span>
-								<ChevronDown class="size-3 shrink-0" />
-							</button>
+							{@render settingTrigger(attrs, currentEffortLabel, '思考强度（新对话生效）')}
 						{/snippet}
 					</MenuDropdown>
 					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
 						{#snippet trigger(attrs)}
-							<button
-								{...attrs}
-								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-								use:tip={'权限（新对话生效）'}
-							>
-								<span class="max-w-24 truncate">{currentPermLabel}</span>
-								<ChevronDown class="size-3 shrink-0" />
-							</button>
+							{@render settingTrigger(attrs, currentPermLabel, '权限（新对话生效）')}
 						{/snippet}
 					</MenuDropdown>
 					<PanelExpandToggle />
@@ -394,15 +386,7 @@
 				{#each props.config as option (option.id)}
 					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
 						{#snippet trigger(attrs)}
-							<button
-								{...attrs}
-								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-								aria-label={option.name}
-								use:tip={option.description ?? option.name}
-							>
-								{configOptionButton(option)}
-								<ChevronDown class="size-3 shrink-0" />
-							</button>
+							{@render settingTrigger(attrs, configOptionButton(option), option.description ?? option.name, option.name)}
 						{/snippet}
 					</MenuDropdown>
 				{/each}
