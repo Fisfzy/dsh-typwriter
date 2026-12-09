@@ -2304,6 +2304,7 @@
 	"agent_panel_choose": "Escolher agente",
 	"agent_panel_choose_agents": "Escolher agentes…",
 	"agent_panel_new_chat": "Nova conversa",
+	"agent_panel_welcome": "Inicie uma conversa",
 	"agent_panel_empty": "Peça ao {agent} para trabalhar neste projeto.",
 	"agent_panel_placeholder": "Pergunte ao {agent}",
 	"agent_panel_file_tip": "O arquivo aberto vai junto com a sua mensagem",

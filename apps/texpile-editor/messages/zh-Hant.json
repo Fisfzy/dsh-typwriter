@@ -2315,6 +2315,7 @@
 	"agent_panel_choose": "選擇代理",
 	"agent_panel_choose_agents": "選擇代理…",
 	"agent_panel_new_chat": "新增對話",
+	"agent_panel_welcome": "開始寫作對話",
 	"agent_panel_empty": "讓 {agent} 處理這個專案。",
 	"agent_panel_placeholder": "問 {agent}",
 	"agent_panel_file_tip": "開啟的檔案會隨訊息一起傳送",

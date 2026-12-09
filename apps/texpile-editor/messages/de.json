@@ -2315,6 +2315,7 @@
 	"agent_panel_choose": "Agent wählen",
 	"agent_panel_choose_agents": "Agenten wählen…",
 	"agent_panel_new_chat": "Neuer Chat",
+	"agent_panel_welcome": "Ein Gespräch beginnen",
 	"agent_panel_empty": "Bitte {agent}, an diesem Projekt zu arbeiten.",
 	"agent_panel_placeholder": "{agent} fragen",
 	"agent_panel_file_tip": "Die geöffnete Datei geht mit deiner Nachricht mit",
