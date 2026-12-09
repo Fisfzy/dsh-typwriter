@@ -31,9 +31,19 @@ jobs:
       - run: pnpm --filter texpile-editor check
       - run: pnpm --filter texpile-editor lint
       - run: pnpm --filter texpile-editor testonce
+      - run: node --test plugin/dsh-typwriter/scripts/local-acp.test.mjs plugin/dsh-typwriter/scripts/windows-dsh.test.mjs
       - run: pnpm --filter texpile-typst-syntax-wasm test
       - run: pnpm --filter mathlive test
       - run: npx tsc -p electron --noEmit
+
+  acp-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test plugin/dsh-typwriter/scripts/local-acp.test.mjs plugin/dsh-typwriter/scripts/windows-dsh.test.mjs
 
   # Upstream Texpile's Electron integration suite — DISABLED: not adapted to the Typwriter fork
   # (the fork pivoted the app to a browser-hosted DSH plugin; the suite has never passed here,

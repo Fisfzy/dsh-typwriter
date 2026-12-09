@@ -11,7 +11,9 @@
 	import AgentAssetPicker from './AgentAssetPicker.svelte';
 	import McpManager from './McpManager.svelte';
 	import AgentPanelPrefs from '$lib/ai/agentPanel/ui/AgentPanelPrefs.svelte';
+	import { localAcpBridge } from '$lib/ai/agentPanel/acpBridge';
 	import { setAiOff } from '$lib/ai/aiSwitch';
+	import Modal from '../Modal.svelte';
 	import PrefsRow from './rows/PrefsRow.svelte';
 	import { m } from '$lib/paraglide/messages';
 
@@ -21,6 +23,10 @@
 	let mcp = $state<McpStatus | null>(null);
 	/** the instructions modal, stacked above Preferences */
 	let setupOpen = $state(false);
+	let localAcpHelpOpen = $state(false);
+	const localAcpConfigured = !!localAcpBridge();
+	const windowsAcpExample = String.raw`["C:\\path\\to\\agent.exe"]`;
+	const unixAcpExample = '["/absolute/path/to/agent"]';
 
 	function nativeMcp() {
 		return (window as unknown as { texpileNative?: { mcpStatus?: () => Promise<McpStatus> } }).texpileNative;
@@ -140,6 +146,40 @@
 		<Switch.HiddenInput />
 	</Switch>
 {/snippet}
+
+<PrefsRow id="local-acp" layout="block">
+	{#snippet children(row)}
+		<div class="flex items-center justify-between gap-6">
+			<div class="min-w-0">
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="text-sm font-medium">{row.label()}</span>
+					<span class="badge {localAcpConfigured ? 'preset-tonal-primary' : 'preset-tonal'} text-xs">
+						{localAcpConfigured ? m.prefs_local_acp_configured() : m.prefs_local_acp_unconfigured()}
+					</span>
+				</div>
+				<p class="text-muted mt-1 text-xs">{row.note?.()}</p>
+			</div>
+			<button type="button" class="btn btn-xs preset-tonal shrink-0" onclick={() => (localAcpHelpOpen = true)}>
+				{m.prefs_local_acp_guide()}
+			</button>
+		</div>
+	{/snippet}
+</PrefsRow>
+
+<Modal bind:open={localAcpHelpOpen} title={m.prefs_local_acp_guide_title()} z="z-1400" card="max-h-full max-w-lg overflow-y-auto p-5">
+	<ol class="text-surface-800-200 list-decimal space-y-3 pl-5 text-sm">
+		<li>{m.prefs_local_acp_install()}</li>
+		<li>
+			{m.prefs_local_acp_env({ variable: 'TYPWRITER_LOCAL_ACP' })}
+			<div class="bg-surface-200-800 mt-2 space-y-1 rounded-lg p-3 text-xs">
+				<p>Windows: <code class="break-all">{windowsAcpExample}</code></p>
+				<p>Linux / macOS: <code class="break-all">{unixAcpExample}</code></p>
+			</div>
+		</li>
+		<li>{m.prefs_local_acp_restart()}</li>
+	</ol>
+	<p class="text-muted mt-4 text-xs leading-relaxed">{m.prefs_local_acp_security()}</p>
+</Modal>
 
 <!-- ===== 论文助手（DSH）的运行预设 ===== -->
 <div class="border-surface-200-800 border-b py-3">

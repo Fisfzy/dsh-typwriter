@@ -10,7 +10,7 @@ import { createDispatch, setOriginHint } from './rpc.js';
 import { preparedPreviewHtml } from './previewPage.js';
 import { Terminals } from './term.js';
 import { LspHost } from './lsp.js';
-import { AcpHost } from './acp.js';
+import { AcpHost, localAcpLaunch } from './acp.js';
 import { appFilePath, injectIndex, readIndex, sendJson, serveFileBytes, serveStatic } from './static.js';
 import { PreviewPageServer } from './previewServer.js';
 import { createLogger } from './log.js';
@@ -106,6 +106,11 @@ export default {
         return {};
       }
     });
+    const localLaunch = localAcpLaunch(process.env.TYPWRITER_LOCAL_ACP);
+    const localAcp = localLaunch && new AcpHost(
+      (_channel, payload) => emit('acp:local:event', payload),
+      { ...localLaunch, local: true, workspace: () => store.state?.activeRoot || null }
+    );
     // 清空尚未投递的 LSP 帧：重载后新客户端若收到上一轮会话的 initialize 回包，
     // 会按旧的 id 匹配、握手当场错乱。所以每次 startLsp 之前都把缓存丢掉。
     const clearPendingLsp = () => {
@@ -137,6 +142,7 @@ export default {
       terminals,
       lsp,
       acp,
+      localAcp,
       appDir: APP_DIR,
       binDir: BIN_DIR,
       clearPendingLsp,
@@ -321,6 +327,7 @@ export default {
         const qRoot = url.searchParams.get('root');
         let open = activeRoot ? { kind: 'folder', path: activeRoot } : null;
         if (qRoot) {
+          if (qRoot !== activeRoot) localAcp?.close();
           open = { kind: 'folder', path: qRoot };
           await store.setActiveRoot(qRoot);
         }
@@ -332,7 +339,7 @@ export default {
         }
         const out = injectIndex(html, {
           // hostStale：磁盘上的宿主代码已经换了、运行中的还是旧的——界面据此提示重启或重载
-          bootstrap: { open, settings, hostBuild: hostBuild(), hostStale: await hostStale() },
+          bootstrap: { open, settings, localAcp: !!localAcp, hostBuild: hostBuild(), hostStale: await hostStale() },
           base: `${BASE}/`
         });
         res.writeHead(200, {
@@ -386,6 +393,7 @@ export default {
       terminals.killAll();
       lsp.stop();
       acp.close();
+      localAcp?.close();
       previewServer.close();
       watcher.stop();
       for (const res of clients) {

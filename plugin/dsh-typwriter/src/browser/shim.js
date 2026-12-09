@@ -920,49 +920,61 @@
   window.texpileDoi = undefined;
   window.texpileTemplates = undefined;
 
-  // ================= window.texpileAcp：底部 Agent 面板（这里接的是 DSH） =================
-  window.texpileAcp = {
-    detect: function () {
-      return invoke('acp:detect').catch(function () {
-        return { dsh: false };
-      });
-    },
-    start: function () {
-      return invoke('acp:start');
-    },
-    // 后台预拉起 dsh（面板没开也拉），打开面板时免 9-16s 冷启动
-    prewarm: function () {
-      return invoke('acp:prewarm').catch(function () {
-        return { ok: false };
-      });
-    },
-    prompt: function (blocks) {
-      return invoke('acp:prompt', blocks);
-    },
-    cancel: function () {
-      send('acp:cancel', []);
-    },
-    answer: function (id, optionId) {
-      send('acp:answer', [{ id: id, optionId: optionId }]);
-    },
-    setConfig: function (configId, value) {
-      return invoke('acp:config', { configId: configId, value: value });
-    },
-    chats: function () {
-      return invoke('acp:chats').catch(function () {
-        return [];
-      });
-    },
-    openChat: function (id) {
-      return invoke('acp:openChat', id);
-    },
-    close: function () {
-      send('acp:close', []);
-    },
-    onEvent: function (cb) {
-      return on('acp:event', cb);
-    }
+  function acpBridge(prefix) {
+    var closing = Promise.resolve();
+    var generation = 0;
+    return {
+      detect: function () {
+        return invoke(prefix + ':detect').catch(function () {
+          return {};
+        });
+      },
+      start: function (opts) {
+        var starting = generation;
+        return closing.then(busReadyOrTimeout).then(function () {
+          if (starting !== generation) return { ok: false, reason: 'failed' };
+          if (prefix === 'acp:local' && !connected) throw new Error('本地 ACP 事件流尚未连接，请重试。');
+          return invoke(prefix + ':start', { fresh: !!(opts && opts.fresh), cwd: opts && opts.cwd });
+        });
+      },
+      prompt: function (blocks) {
+        return invoke(prefix + ':prompt', blocks);
+      },
+      cancel: function () {
+        send(prefix + ':cancel', []);
+      },
+      answer: function (id, optionId) {
+        send(prefix + ':answer', [{ id: id, optionId: optionId }]);
+      },
+      setConfig: function (configId, value) {
+        return invoke(prefix + ':config', { configId: configId, value: value });
+      },
+      chats: function () {
+        return invoke(prefix + ':chats').catch(function () {
+          return [];
+        });
+      },
+      openChat: function (id) {
+        return invoke(prefix + ':openChat', id);
+      },
+      close: function () {
+        generation += 1;
+        closing = invoke(prefix + ':close').catch(function () {});
+      },
+      onEvent: function (cb) {
+        return on(prefix + ':event', cb);
+      }
+    };
+  }
+  window.texpileAcp = acpBridge('acp');
+  window.texpileAcp.prewarm = function () {
+    return invoke('acp:prewarm').catch(function () {
+      return { ok: false };
+    });
   };
+  if (window.__TEXPILE_BOOTSTRAP__ && window.__TEXPILE_BOOTSTRAP__.localAcp) {
+    window.texpileLocalAcp = acpBridge('acp:local');
+  }
 
   // 润色代理（Refine）：DSH 走 `--profile headless`，prompt 进、文本出
   window.texpileAgent = {

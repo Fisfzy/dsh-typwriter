@@ -1,7 +1,7 @@
 // The window's conversation with its agent, kept here rather than in the panel: the dock unmounts a tab
 // it is not showing, and the conversation has to outlive that
 import { untrack } from 'svelte';
-import { acpBridge, type AcpBridge } from './acpBridge';
+import { acpBridge, localAcpBridge, type AcpBridge } from './acpBridge';
 import { nativeSessionBridge } from './nativeBridge';
 import { applyUpdate, availableCommands, configOptions, contextUsage, itemId, joinTextChunk, toolTitle } from './agentItems';
 import { keepBefore } from './changes/agentBefore';
@@ -59,6 +59,8 @@ export class AgentSession {
 	/** the chat open now, as the agent names it */
 	chat = $state<string | null>(null);
 	usage = $state<ContextUsage | null>(null);
+	provider = $state<'dsh' | 'custom'>('dsh');
+	private activeBridge: AcpBridge | undefined;
 	private unsubscribe: (() => void) | null = null;
 	/** bumped by each start and close, so what a turn of an earlier conversation brings back goes nowhere */
 	private conversation = 0;
@@ -103,11 +105,22 @@ export class AgentSession {
 	// 原生会话——侧栏互通、免 acp 子进程冷启动；不在（独立 dev 页）时回落 ACP 子进程
 	constructor(private bridge: () => AcpBridge | undefined = () => nativeSessionBridge() ?? acpBridge()) {}
 
+	async selectProvider(provider: 'dsh' | 'custom'): Promise<void> {
+		if (provider === this.provider || (provider === 'custom' && !localAcpBridge())) return;
+		this.provider = provider;
+		if (this.root) await this.start(this.root);
+	}
+
 	async start(root: string, opts?: { fresh?: boolean }): Promise<void> {
-		const bridge = this.bridge();
+		const bridge = this.provider === 'custom' ? localAcpBridge() : this.bridge();
 		if (!bridge) return;
-		this.unsubscribe ??= bridge.onEvent((e) => this.receive(e));
 		const conversation = ++this.conversation;
+		if (bridge !== this.activeBridge) {
+			this.unsubscribe?.();
+			this.activeBridge?.close();
+			this.activeBridge = bridge;
+			this.unsubscribe = bridge.onEvent((e) => this.receive(e));
+		}
 		this.discardText();
 		this.root = root;
 		this.items = [];
@@ -126,15 +139,23 @@ export class AgentSession {
 		this.state = 'starting';
 		// 先解析代理工作区：默认论文文件夹，设置里 custom 且目录有效时用自定义目录。
 		// 会话用这个目录对应的 DSH Workspace 创建，DSH 侧栏才能看到。
-		const workspace = await resolveAgentWorkspace(root);
+		const workspace = this.provider === 'custom' ? { path: root, fallback: false, reason: '' } : await resolveAgentWorkspace(root);
+		if (conversation !== this.conversation) return;
 		this.agentWorkspace = workspace.path;
 		this.agentWorkspaceNote = workspace.fallback ? (workspace.reason ?? '') : '';
-		const r = await bridge.start({ ...opts, cwd: workspace.path });
-		if (conversation !== this.conversation) return;
-		if (r.ok) this.agent = r.agent;
-		else {
-			this.state = r.reason;
-			this.program = r.program ?? '';
+		try {
+			const r = await bridge.start({ ...opts, cwd: workspace.path });
+			if (conversation !== this.conversation) return;
+			if (r.ok) this.agent = r.agent;
+			else {
+				this.state = r.reason;
+				this.program = r.program ?? '';
+				if (r.detail) this.detail = r.detail;
+			}
+		} catch (error) {
+			if (conversation !== this.conversation) return;
+			this.state = 'failed';
+			this.detail = String(error);
 		}
 	}
 
@@ -179,7 +200,7 @@ export class AgentSession {
 	}
 
 	async send(text: string, attached: Attached[], images: PastedImage[] = []): Promise<void> {
-		const bridge = this.bridge();
+		const bridge = this.activeBridge;
 		if (!bridge || this.state !== 'ready' || (!text.trim() && !images.length && !attached.length)) return;
 		const conversation = this.conversation;
 		// at once: a message sent while the save and main's look at the folder run would start a second turn
@@ -221,20 +242,20 @@ export class AgentSession {
 	cancel(): void {
 		this.flushText();
 		this.stopAsked = true;
-		this.bridge()?.cancel();
+		this.activeBridge?.cancel();
 	}
 
 	answer(id: string, optionId: string | null): void {
-		this.bridge()?.answer(id, optionId);
+		this.activeBridge?.answer(id, optionId);
 	}
 
 	setConfig(id: string, value: string): void {
 		this.config = this.config.map((o) => (o.id === id ? { ...o, currentValue: value } : o));
-		void this.bridge()?.setConfig(id, value);
+		void this.activeBridge?.setConfig(id, value);
 	}
 
 	async listChats(): Promise<void> {
-		const bridge = this.bridge();
+		const bridge = this.activeBridge;
 		if (!bridge) return;
 		const conversation = this.conversation;
 		const chats = await bridge.chats();
@@ -243,7 +264,7 @@ export class AgentSession {
 
 	/** an earlier chat, which the agent replays into the panel */
 	async openChat(id: string): Promise<void> {
-		const bridge = this.bridge();
+		const bridge = this.activeBridge;
 		if (!bridge || this.state !== 'ready' || id === this.chat) return;
 		const conversation = ++this.conversation;
 		this.discardText();
@@ -258,7 +279,10 @@ export class AgentSession {
 
 	close(): void {
 		this.discardText();
-		this.bridge()?.close();
+		this.unsubscribe?.();
+		this.unsubscribe = null;
+		this.activeBridge?.close();
+		this.activeBridge = undefined;
 		this.conversation += 1;
 		this.root = null;
 		this.agent = null;
@@ -280,7 +304,7 @@ export async function openAgentSession(root: string): Promise<void> {
 export function agentSessionStale(): boolean {
 	const root = agentSession.root;
 	const ticked = settings.current.agentPanelAgents;
-	const unticked = !!ticked && !!agentSession.agent && !ticked.includes(agentSession.agent);
+	const unticked = agentSession.provider !== 'custom' && !!ticked && !!agentSession.agent && !ticked.includes(agentSession.agent);
 	return !!root && (panelTabOff() || unticked || agentUnavailable() !== null || root !== workspaceRoot.current);
 }
 
@@ -295,7 +319,7 @@ export function closeAgentSessionWithWorkspace(): void {
 
 /** the agent the tab names: the one running, else the one chosen */
 export function shownAgent(): PanelAgent | '' {
-	return agentSession.agent ?? settings.current.agentPanel ?? '';
+	return agentSession.agent ?? (agentSession.provider === 'custom' ? 'custom' : (settings.current.agentPanel ?? ''));
 }
 
 /** another agent, or a fresh conversation with the same one */

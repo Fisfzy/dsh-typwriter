@@ -23,8 +23,8 @@ export function noticeTitle(n: NoticeFacts): string {
 	return m.agent_panel_stopped({ agent: n.agent });
 }
 
-export function noticeNote(n: NoticeFacts): string {
-	if (n.state === 'signed-out') return m.agent_panel_signed_out_note();
+export function noticeNote(n: NoticeFacts & Pick<AgentNoticeProps, 'signIn'>): string {
+	if (n.state === 'signed-out') return n.signIn ? m.agent_panel_signed_out_note() : m.agent_panel_sign_in_on_host();
 	if (n.state === 'missing') return m.agent_panel_missing_note();
 	if (n.state === 'unset') return m.agent_panel_unset_note();
 	if (n.state === 'no-folder') return '';

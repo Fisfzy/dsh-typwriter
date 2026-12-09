@@ -15,6 +15,10 @@ export type AcpBridge = {
 	onEvent(cb: (event: AcpEvent) => void): () => void;
 };
 
+export function localAcpBridge(): AcpBridge | undefined {
+	return (globalThis as { texpileLocalAcp?: AcpBridge }).texpileLocalAcp;
+}
+
 export function acpBridge(): AcpBridge | undefined {
 	return (globalThis as { texpileAcp?: AcpBridge }).texpileAcp;
 }

@@ -38,6 +38,20 @@
 - 左侧文件树**拖文件进对话**即是上下文；空输入框自带「总结 / 润色 / 检查语法」快捷指令
 - 进入 Typwriter 即后台**预热** agent 进程，打开面板不用等冷启动
 
+#### 可选：连接本机 ACP 代理
+
+默认继续用 DeepSeek Harness。在 **偏好设置 → AI 助手 → 本地 ACP** 查看宿主配置状态和配置说明；「已配置」不代表代理已登录。要接入其他代理，先在**运行 DSH 的机器和账号**下安装并登录支持 ACP v1（stdio）的代理。例如，安装 [Codex ACP 适配器](https://github.com/agentclientprotocol/codex-acp) 后，用 Codex CLI 执行 `codex login`。
+
+启动 DSH 前，将 `TYPWRITER_LOCAL_ACP` 设为 JSON 数组：第一项为可执行文件的绝对路径，随后每项为一个原样传入的参数。重启 DSH，打开论文目录，在右侧 AGENT 面板顶部选 **Local ACP**。例如在 Linux/macOS：
+
+```bash
+TYPWRITER_LOCAL_ACP='["/absolute/path/to/codex-acp"]' dsh web --host 127.0.0.1 --port 4410 --no-open
+```
+
+Windows 使用绝对 `.exe` 路径；如果代理只提供 npm 的 `.cmd`，用 `node.exe` 的绝对路径加上代理 JS 入口的绝对路径。启动器不会执行 shell、展开参数或从网页接受命令。删除环境变量并重启即可关闭入口。
+
+代理运行在论文目录，但仍拥有宿主账号及代理自身配置允许的权限；论文目录不是沙箱。只在信任该代理和可访问 DSH 的用户时启用。Typwriter 不会自动接受 ACP 授权，也不代代理读写文件或运行终端命令。模型、权限模式和历史仅在代理支持时显示；历史只列当前论文目录。登录和凭证由代理自己管理，不要把凭证放进启动参数。
+
 ### 🔌 MCP 外接工具（如 Zotero 文献库）
 
 ![偏好设置 · MCP 管理](docs/images/prefs-mcp.png)
@@ -148,4 +162,3 @@ Typwriter 是 [Texpile](https://github.com/texpile/texpile) 的 **AGPL-3.0 fork*
 ## 许可
 
 **AGPL-3.0** —— 见 [`LICENSE`](LICENSE)。作为 Texpile 的衍生作品，我们的修改同样适用该许可；若以网络服务形式运行修改版，AGPL §13 要求向用户提供对应源码。
-
