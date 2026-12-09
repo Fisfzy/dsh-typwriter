@@ -167,14 +167,7 @@
 		try {
 			const cr = canvas?.getBoundingClientRect();
 			const highlight = cr && region ? { left: cr.left + region.x, top: cr.top + region.y, width: region.w, height: region.h } : undefined;
-			// AGENT 会话启动/发送可能迟迟不返回（DSH 侧冷启动或桥不可用）：给一个上限，
-			// 到点把错误显式抛回画布，避免"发送"按钮永远转圈。
-			await Promise.race([
-				sendRegionEdit(pendingRegion, intent, highlight),
-				new Promise((_, reject) =>
-					setTimeout(() => reject(new Error('发送超时：AGENT 会话 60 秒内没有响应，请重试或查看 AGENT 面板')), 60000)
-				)
-			]);
+			await sendRegionEdit(pendingRegion, intent, highlight);
 			strokes = [];
 			pendingRegion = null;
 			intent = '';
