@@ -13,6 +13,8 @@ export type PaperRemote =
 	{ state: 'unbound' } | { state: 'empty' | 'connected' | 'synced'; url: string; targetBranch: string; remoteHead: string | null };
 export type PaperVisibility = 'PRIVATE' | 'INTERNAL' | 'PUBLIC' | 'UNKNOWN';
 export type PaperUpload = { token: string; url: string; branch: string; commit: string; visibility: PaperVisibility; files: string[] };
+export type PaperTextRange = [number, number];
+export type PaperExcerpts = { historical: string; current: string; revision: string };
 
 type PaperOperations = {
 	status: [undefined, PaperStatus];
@@ -20,6 +22,8 @@ type PaperOperations = {
 	files: [{ hash: string }, string[]];
 	compare: [{ hash: string; path: string }, string];
 	restore: [{ hash: string; path: string }, string];
+	readExcerpts: [{ hash: string; path: string }, PaperExcerpts];
+	restoreExcerpt: [{ hash: string; path: string; revision: string; oldRange: PaperTextRange; currentRange: PaperTextRange }, string];
 	undo: [{ id: string }, undefined];
 	inspect: [undefined, PaperRemote];
 	bind: [{ url: string; branch: string }, PaperRemote];
@@ -68,6 +72,10 @@ const errors: Record<string, string> = {
 	'restore-changed': '取回后这个文件又被改过，未覆盖新改动。',
 	'unsafe-path': '该文件不是论文目录内的普通文件。',
 	'file-too-large': '文件太大，无法在写作台中取回。',
+	'not-text-file': '只支持在两边都是 UTF-8 文本的文件中取回段落。',
+	'bad-excerpt': '选区无效，请分别重选旧版和当前稿的段落。',
+	'excerpt-changed': '当前稿在预览后已变化，未写入。请退出后重新选择段落。',
+	unwritten: '有编辑尚未写入磁盘，请解决文件保存问题后再试。',
 	'bad-url': '请输入不含凭据的 HTTPS 或 SSH 仓库地址。',
 	'url-alias': 'Git 会把该地址重写到其他目标。请使用实际地址，或先检查 Git URL 重写设置。',
 	'bad-branch': '请输入有效的远程分支名，例如 main。',

@@ -261,27 +261,95 @@ async function changeFile(file, data, mode) {
   }
 }
 
-export async function restorePaper(root, hash, path) {
-  await knownVersion(root, hash);
-  const { file, info, current } = await currentFile(root, path);
+async function historicalFile(root, hash, path) {
   const [entry] = nul(await git(root, ['ls-tree', '-z', hash, '--', path]));
   if (!entry || !/^100(?:644|755) blob /.test(entry)) fail('no-old-file');
   const object = entry.split(' ')[2]?.split('\t')[0];
   assertHash(object);
   if (Number(await git(root, ['cat-file', '-s', object])) > MAX_FILE) fail('file-too-large');
-  const old = await git(root, ['cat-file', 'blob', object], { encoding: 'buffer' });
-  if (digest(current) === digest(old)) fail('already-restored');
+  return git(root, ['cat-file', 'blob', object], { encoding: 'buffer' });
+}
+
+async function replaceWithRecovery(root, path, { file, info, current }, replacement) {
+  if (replacement.length > MAX_FILE) fail('file-too-large');
+  if (digest(current) === digest(replacement)) fail('already-restored');
   const dir = await recoveryDir(root);
   await mkdir(dir, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
   if (!(await lstat(dir)).isDirectory()) fail('unsafe-path');
   const id = randomUUID();
   const backup = join(dir, id);
   await writeFile(backup, JSON.stringify({
-    path, date: new Date().toISOString(), current: current?.toString('base64') ?? null, mode: info?.mode, restored: digest(old)
+    path, date: new Date().toISOString(), current: current?.toString('base64') ?? null, mode: info?.mode, restored: digest(replacement)
   }), { flag: 'wx', mode: 0o600 });
-  if (digest((await currentFile(root, path)).current) !== digest(current)) fail('changed-files');
-  await changeFile(file, old, info?.mode);
+  try {
+    if (digest((await currentFile(root, path)).current) !== digest(current)) fail('changed-files');
+    await changeFile(file, replacement, info?.mode);
+  } catch (error) {
+    await unlink(backup).catch(() => {});
+    throw error;
+  }
   return id;
+}
+
+export async function restorePaper(root, hash, path) {
+  await knownVersion(root, hash);
+  const working = await currentFile(root, path);
+  return replaceWithRecovery(root, path, working, await historicalFile(root, hash, path));
+}
+
+function decodePaperText(data) {
+  if (!data || data.includes(0)) fail('not-text-file');
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
+  } catch {
+    fail('not-text-file');
+  }
+}
+
+const normalizeLines = (text) => text.replace(/\r\n?/g, '\n');
+const withoutBom = (text) => text.replace(/^\uFEFF/u, '');
+
+async function excerptFiles(root, hash, path) {
+  await knownVersion(root, hash);
+  const working = await currentFile(root, path);
+  const raw = decodePaperText(working.current);
+  const historical = withoutBom(decodePaperText(await historicalFile(root, hash, path)));
+  return { working, raw, historical: normalizeLines(historical), revision: digest(working.current) };
+}
+
+export async function readExcerpts(root, hash, path) {
+  const { raw, historical, revision } = await excerptFiles(root, hash, path);
+  return { current: normalizeLines(withoutBom(raw)), historical, revision };
+}
+
+function validRange(text, range) {
+  const lowSurrogate = (offset) => {
+    const code = text.charCodeAt(offset);
+    return code >= 0xDC00 && code <= 0xDFFF;
+  };
+  if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isSafeInteger) ||
+    range[0] < 0 || range[0] >= range[1] || range[1] > text.length || range.some(lowSurrogate)) fail('bad-excerpt');
+  return range;
+}
+
+function rawOffset(text, offset) {
+  let raw = 0;
+  for (let i = 0; i < offset; i++) {
+    raw += text[raw] === '\r' && text[raw + 1] === '\n' ? 2 : 1;
+  }
+  return raw;
+}
+
+export async function restoreExcerpt(root, hash, path, expected, oldRange, currentRange) {
+  const { working, raw, historical, revision } = await excerptFiles(root, hash, path);
+  if (revision !== expected) fail('excerpt-changed');
+  const text = withoutBom(raw);
+  const [oldStart, oldEnd] = validRange(historical, oldRange);
+  const [start, end] = validRange(normalizeLines(text), currentRange).map((offset) => rawOffset(text, offset));
+  const newline = /\r\n?|\n/.exec(text.slice(start, end))?.[0] ?? /\r\n?|\n/.exec(text)?.[0] ?? '\n';
+  const replacement = historical.slice(oldStart, oldEnd).replace(/\n/g, newline);
+  const bom = raw.length === text.length ? '' : '\uFEFF';
+  return replaceWithRecovery(root, path, working, Buffer.from(bom + text.slice(0, start) + replacement + text.slice(end)));
 }
 
 export async function undoRestore(root, id) {

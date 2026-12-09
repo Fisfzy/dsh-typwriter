@@ -10,6 +10,8 @@ export function createPaperVersions({ getActiveRoot, pickDirectory }) {
     files: (root, { hash }) => paper.versionFiles(root, hash),
     compare: (root, { hash, path }) => paper.comparePaper(root, hash, path),
     restore: (root, { hash, path }) => paper.restorePaper(root, hash, path),
+    readExcerpts: (root, { hash, path }) => paper.readExcerpts(root, hash, path),
+    restoreExcerpt: (root, { hash, path, revision, oldRange, currentRange }) => paper.restoreExcerpt(root, hash, path, revision, oldRange, currentRange),
     undo: (root, { id }) => paper.undoRestore(root, id),
     inspect: (root) => remotes.inspect(root),
     bind: (root, { url, branch }) => remotes.bind(root, url, branch),
@@ -18,7 +20,7 @@ export function createPaperVersions({ getActiveRoot, pickDirectory }) {
     prepareUpload: (root) => remotes.prepareUpload(root),
     upload: (root, { token, visibility }) => remotes.upload(root, token, visibility)
   };
-  const readonly = new Set(['status', 'files', 'compare', 'inspect']);
+  const readonly = new Set(['status', 'files', 'compare', 'readExcerpts', 'inspect']);
 
   return async function handle(action, root, input = {}) {
     if (!Object.hasOwn(operations, action)) return { ok: false, code: 'unsupported' };

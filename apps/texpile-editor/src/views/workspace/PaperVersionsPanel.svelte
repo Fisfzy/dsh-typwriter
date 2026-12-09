@@ -4,6 +4,7 @@
 	import ModalActions from '$lib/modals/ModalActions.svelte';
 	import { paperError, paperVersions, type PaperBindingRequest, type PaperStatus, type PaperVersion } from '$lib/workspace/paperVersions';
 	import PaperRemotePanel from './PaperRemotePanel.svelte';
+	import PaperExcerptModal from './PaperExcerptModal.svelte';
 
 	let {
 		root,
@@ -32,6 +33,7 @@
 	let file = $state('');
 	let diff = $state<string | null>(null);
 	let confirm = $state(false);
+	let excerpt = $state(false);
 	let dialogError = $state('');
 
 	const button = 'btn btn-xs preset-outlined-surface-200-800 hover:preset-tonal';
@@ -55,10 +57,6 @@
 		status = result;
 	}
 
-	function explain(e: unknown) {
-		return e instanceof Error && e.message === 'unwritten' ? '有编辑尚未写入磁盘，请解决文件保存问题后再试。' : paperError(e);
-	}
-
 	async function work(fn: () => Promise<void>) {
 		if (busy) return;
 		busy = true;
@@ -68,8 +66,8 @@
 		try {
 			await fn();
 		} catch (e) {
-			if (version) dialogError = explain(e);
-			else error = explain(e);
+			if (version) dialogError = paperError(e);
+			else error = paperError(e);
 		} finally {
 			busy = false;
 		}
@@ -125,6 +123,16 @@
 			notice = `已取回 ${file}，未改动其他文件。`;
 			version = null;
 			onChange();
+			await readStatus(false);
+		});
+	}
+
+	function finishExcerpt() {
+		excerpt = false;
+		version = null;
+		onChange();
+		void work(async () => {
+			notice = '已取回所选段落，未改动其他正文。';
 			await readStatus(false);
 		});
 	}
@@ -231,7 +239,7 @@
 				{/each}
 			</ol>
 		{:else}
-			<p class="text-muted text-xs">还没有版本。保存本地版本后，可以和当前稿比较，或只取回一个文件。</p>
+			<p class="text-muted text-xs">还没有版本。保存本地版本后，可以和当前稿比较，再按段落或文件取回。</p>
 		{/if}
 		{#if status?.recoveries[0]}
 			{@const recovery = status.recoveries[0]}
@@ -280,11 +288,12 @@
 			class="mt-3"
 			buttons={[
 				{ label: '关闭', role: 'cancel', disabled: busy, onclick: () => (version = null) },
+				...(file && diff && !confirm ? [{ label: '只取回选中段落', role: 'primary' as const, busy, onclick: () => (excerpt = true) }] : []),
 				...(file && diff
 					? [
 							{
 								label: confirm ? '确认取回此文件' : '取回此文件',
-								role: 'primary' as const,
+								role: (confirm ? 'primary' : 'secondary') as 'primary' | 'secondary',
 								busy,
 								onclick: () => (confirm ? void restore() : (confirm = true))
 							}
@@ -293,4 +302,8 @@
 			]}
 		/>
 	</Modal>
+{/if}
+
+{#if excerpt && version}
+	<PaperExcerptModal {root} hash={version.hash} path={file} {flush} onClose={() => (excerpt = false)} onRestore={finishExcerpt} />
 {/if}

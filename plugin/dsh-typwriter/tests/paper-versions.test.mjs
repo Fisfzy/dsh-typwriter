@@ -81,6 +81,37 @@ test('compare, restore and undo only the requested file', async (t) => {
   await assert.rejects(paper.undoRestore(root, next), { code: 'restore-changed' });
 });
 
+test('restore just the old abstract inside one Typst file without touching a manually edited body', async (t) => {
+  const { root } = await setup(t);
+  await identity(root);
+  const path = 'main.typ';
+  const disk = join(root, path);
+  const oldAbstract = '旧摘要 🌱\n第二行';
+  const currentAbstract = '现摘要 🌿\n补了一行';
+  const updatedBody = '== 正文\n作者后来手改，必须保留。';
+  const make = (abstract, body) => `#abstract[\n${abstract}\n]\n${body}\n`;
+  await writeFile(disk, make(oldAbstract, '旧正文'));
+  const first = await paper.savePaper(root, 'Initial', [path]);
+  const currentRaw = '\uFEFF' + make(currentAbstract, updatedBody).replaceAll('\n', '\r\n');
+  await writeFile(disk, currentRaw);
+  const dispatch = createPaperVersions({ getActiveRoot: () => root });
+  const preview = await dispatch('readExcerpts', root, { hash: first.head, path });
+  assert.equal(preview.ok, true);
+  const { historical, current, revision } = preview.value;
+  assert.equal(current, make(currentAbstract, updatedBody));
+  const range = (source, text) => [source.indexOf(text), source.indexOf(text) + text.length];
+  const args = { hash: first.head, path, revision, oldRange: range(historical, oldAbstract), currentRange: range(current, currentAbstract) };
+  const restored = await dispatch('restoreExcerpt', root, args);
+  assert.equal(restored.ok, true);
+  assert.equal(await readFile(disk, 'utf8'), currentRaw.replace(currentAbstract.replaceAll('\n', '\r\n'), oldAbstract.replaceAll('\n', '\r\n')));
+  assert.deepEqual(await dispatch('undo', root, { id: restored.value }), { ok: true, value: undefined });
+  assert.equal(await readFile(disk, 'utf8'), currentRaw);
+  const newer = currentRaw + '\r\n新的手改正文';
+  await writeFile(disk, newer);
+  assert.deepEqual(await dispatch('restoreExcerpt', root, args), { ok: false, code: 'excerpt-changed' });
+  assert.equal(await readFile(disk, 'utf8'), newer);
+});
+
 test('bound empty remote is readable, but a reviewed commit is only synced after a matching push', async (t) => {
   const { home, root, bare } = await setup(t);
   const remote = new PaperRemotes({ run: testRemote(bare), pickDirectory: () => home });
