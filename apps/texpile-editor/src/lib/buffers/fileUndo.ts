@@ -4,6 +4,7 @@ import { DISK_ORIGIN, EDIT_ORIGIN } from '$lib/collab/sharedFiles';
 import { decisionStepped } from '$lib/comments/decisionHistory';
 
 const DECISION_ORIGIN = 'decision';
+export const REVIEWED_EDIT_ORIGIN = 'reviewed-edit';
 const LINKED = 'linked';
 const FROM_DISK = 'disk';
 
@@ -47,7 +48,7 @@ class FileUndo extends Y.UndoManager {
 export function createFileUndo(text: Y.Text, key: string): Y.UndoManager {
 	// each side its own map: a session syncs the doc, and a peer's decisions are not steps here
 	const decisions = text.doc!.getMap<number>(`decisions:${text.doc!.clientID}:${key}`);
-	const um = new FileUndo([text, decisions], new Set([EDIT_ORIGIN, DISK_ORIGIN, DECISION_ORIGIN]), key);
+	const um = new FileUndo([text, decisions], new Set([EDIT_ORIGIN, DISK_ORIGIN, DECISION_ORIGIN, REVIEWED_EDIT_ORIGIN]), key);
 	um.on('stack-item-added', ({ stackItem, origin }) => {
 		// the step an undo or redo makes carries the decision of the step it replays
 		const seq = um.currStackItem?.meta.get('decision');

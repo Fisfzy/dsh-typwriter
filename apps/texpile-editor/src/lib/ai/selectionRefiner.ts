@@ -13,6 +13,8 @@ import type { RefineAction } from './refineActions';
 import { refineAgentsOffered, refineTurnedOff } from './refineAgents.svelte';
 
 type AgentBridge = {
+	/** The plugin's text runner, unlike general chat, does not execute agent tools. */
+	supportsPaperProposals?: boolean;
 	run(
 		id: string,
 		prompt: string,

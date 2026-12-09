@@ -3,7 +3,7 @@ import { NodeSelection } from 'prosemirror-state';
 import { selectedSpan, type SpanDeps } from './selectedSpan';
 import { editorViewStore, sourceCmView } from '$lib/stores/editorStore';
 import { sourceAnchorFor } from '$lib/editor/visual/extensions/pmComments';
-import { sendRegionEdit, type RegionPayload } from '$lib/languages/typst/preview/agentCanvas/agentCanvasTurn';
+import { canProposePaperEdit, sendRegionEdit, type RegionPayload } from '$lib/languages/typst/preview/agentCanvas/agentCanvasTurn';
 import { agentEditService, agentEditCard, type AgentSelectionEditService } from '$lib/ai/agentSelectionEdit.svelte';
 import { setAgentEditHighlight, clearAgentEditHighlight } from '$lib/editor/visual/extensions/agentEditHighlight';
 import { setSourceAgentEditHighlight, clearSourceAgentEditHighlight } from '$lib/editor/source/extensions/agentEditHighlight';
@@ -23,7 +23,7 @@ function regionOf(span: { text: string; from: number; to: number }, file: string
 		file,
 		fromLine,
 		toLine,
-		via: 'visual-selection',
+		source: span.text,
 		fromChar: span.from,
 		toChar: span.to,
 		quote: span.text.slice(span.from, span.to)
@@ -32,7 +32,7 @@ function regionOf(span: { text: string; from: number; to: number }, file: string
 
 export function wireAgentSelectionEdit(d: Wiring): void {
 	function available(): boolean {
-		return !d.guest() && d.kind() === 'typ' && typeof (globalThis as { texpileSession?: unknown }).texpileSession !== 'undefined';
+		return !d.guest() && d.kind() === 'typ' && canProposePaperEdit();
 	}
 
 	function regionFromSelection(): { region: RegionPayload; snippet: string } | null {
@@ -91,16 +91,15 @@ export function wireAgentSelectionEdit(d: Wiring): void {
 			function clear(): void {
 				clearAgentEditHighlight(editorViewStore.current);
 				clearSourceAgentEditHighlight(sourceCmView.current);
-				window.removeEventListener('typwriter:agent-turn-end', clear);
 			}
 			paint();
-			window.addEventListener('typwriter:agent-turn-end', clear, { once: true });
 			try {
 				await sendRegionEdit(card.region, prompt);
 				return null;
 			} catch (e) {
-				clear();
 				return e instanceof Error ? e.message : String(e);
+			} finally {
+				clear();
 			}
 		},
 		busy: () => agentEditCard.current !== null

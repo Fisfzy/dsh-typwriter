@@ -10,7 +10,7 @@ import * as agentlist from './agentlist.js';
 import * as mcplist from './mcplist.js';
 import * as wordexport from './wordexport.js';
 import * as permissions from './permissions.js';
-import { AcpHost } from './acp.js';
+import { textProposalRunner } from './textProposal.js';
 import { TinymistInstaller } from './tinymist.js';
 import { TypstProjectCompiler } from './typst-compile.js';
 import { saveFileDialog } from './dialog.js';
@@ -47,45 +47,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     forget: () => tinymistProbes.clear()
   });
 
-  // ---- 润色（Refine）：起一个临时 ACP 会话，收完文本就关掉 ----
-  // 不用 `dsh --profile headless`：那个 profile 会被用户级 cordis.patch.yml 里失败的插件拖垮
-  // （实测 "plugin tree failed to load"）。复用已经跑通的 acp 会话最稳，也不污染面板里的对话。
-  let refineHost = null;
-
-  async function runRefine({ prompt, system } = {}) {
-    if (refineHost) return { ok: false, error: '上一次润色还在进行' };
-    const message = system ? `${system}\n\n${prompt ?? ''}` : String(prompt ?? '');
-    let text = '';
-    const host = new AcpHost(
-      (channel, payload) => {
-        if (channel !== 'acp:event') return;
-        if (payload?.type === 'update' && payload.update?.sessionUpdate === 'agent_message_chunk') {
-          const c = payload.update.content;
-          if (c?.type === 'text' && typeof c.text === 'string') text += c.text;
-        }
-      },
-      {
-        binDir,
-        command: 'dsh',
-        argsFor: () => ['--profile', 'acp'],
-        workspace: () => store.state?.activeRoot || null
-      }
-    );
-    refineHost = host;
-    try {
-      const st = await host.start();
-      if (!st.ok) return { ok: false, error: 'DSH 未能启动（检查 dsh 是否在 PATH）' };
-      const r = await host.prompt([{ type: 'text', text: message }]);
-      if (!r.ok) return { ok: false, error: r.error || '润色失败' };
-      const out = text.trim();
-      return out ? { ok: true, text: out } : { ok: false, error: 'DSH 没有返回内容' };
-    } catch (e) {
-      return { ok: false, error: String(e?.message || e) };
-    } finally {
-      host.close();
-      refineHost = null;
-    }
-  }
+  const textProposals = textProposalRunner(binDir);
 
   const handlers = {
     // ---- 设置 / 启动 ----
@@ -357,14 +319,8 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // AGENT 会话权限预设（面板下拉；写 profile patch 的 defaultPreset，新对话生效）
     'agent:permissionGet': async () => permissions.permissionGet(dshHome()),
     'agent:permissionSet': async (preset) => permissions.permissionSet(dshHome(), preset),
-    'agent:run': (body) => runRefine(body || {}),
-    'agent:cancel': () => {
-      if (refineHost) {
-        refineHost.close();
-        refineHost = null;
-      }
-      return null;
-    },
+    'agent:run': (body) => textProposals.run(body || {}),
+    'agent:cancel': (id) => textProposals.cancel(id),
 
     // ---- Git：明确不支持，让面板降级而不是报错 ----
     'git:status': () => ({ ok: false, reason: 'not-a-repo' }),
