@@ -2,7 +2,7 @@
 	// Where the reader writes to the agent. The open file, or the lines selected in it, goes with each message unless
 	// taken off, and so do images pasted, dropped or picked from the +; the agent's own settings (its permission mode,
 	// its model) sit beside the + as it offers them
-	import { ArrowUp, ChevronDown, Square } from '@lucide/svelte';
+	import { ArrowUp, ArrowUpRight, ChevronDown, Square } from '@lucide/svelte';
 	import MenuDropdown from '$lib/menus/MenuDropdown.svelte';
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import AgentImagePill from '../AgentImagePill.svelte';
@@ -45,6 +45,7 @@
 	};
 	const props: Props = $props();
 	let text = $state('');
+	let input = $state<HTMLTextAreaElement>();
 	// 外部入口（文件菜单的导出 Word 等）注入的预填指令：落到输入框让用户改完自己发
 	$effect(() => {
 		const injected = consumeAgentPrompt();
@@ -275,11 +276,29 @@
 	}
 </script>
 
-<div class="px-3 pb-2">
+<div class="@container px-3 pb-3">
+	{#if !text.trim() && !slash.open}
+		<!-- 预设快捷指令：空输入才出现，点一下填入，仍可编辑再发送 -->
+		<div class="mb-2 grid grid-cols-2 gap-1.5 @min-[34rem]:grid-cols-4">
+			{#each PRESET_PROMPTS as p (p.label)}
+				<button
+					type="button"
+					class="border-surface-200-800 bg-surface-50-950 hover:border-primary-wash hover:bg-primary-tonal flex min-w-0 items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors"
+					onclick={() => {
+						text = p.prompt;
+						input?.focus();
+					}}
+				>
+					<span>{p.label}</span>
+					<ArrowUpRight class="text-muted size-3 shrink-0" />
+				</button>
+			{/each}
+		</div>
+	{/if}
 	<!-- Skeleton's textarea on the frame, so it reads as the app's other text boxes and lights up while one types in it.
 	     What goes with the message above the text, the + and the agent's settings under it, as chat boxes lay it out -->
 	<div
-		class="textarea relative [--field-size:var(--text-sm)]"
+		class="textarea bg-surface-100-900 relative rounded-xl p-2.5 [--field-size:var(--text-sm)]"
 		role="group"
 		ondragover={(e) =>
 			(e.dataTransfer?.types.includes('Files') || e.dataTransfer?.types.includes('application/x-texpile-paths')) && e.preventDefault()}
@@ -299,107 +318,95 @@
 				{/each}
 			</div>
 		{/if}
-		{#if !text.trim() && !slash.open}
-			<!-- 预设快捷指令：空输入才出现，点一下填入（润色那条实际带不带选区由附件决定） -->
-			<div class="mb-1.5 flex flex-wrap gap-1">
-				{#each PRESET_PROMPTS as p (p.label)}
-					<button
-						type="button"
-						class="preset-tonal hover:preset-tonal-primary rounded-full px-2 py-0.5 text-[11px]"
-						onclick={() => (text = p.prompt)}
-					>
-						{p.label}
-					</button>
-				{/each}
-			</div>
-		{/if}
 		<textarea
-			class="block field-sizing-content max-h-32 min-h-5 w-full resize-none bg-transparent text-sm leading-5 outline-none placeholder:text-[var(--field-placeholder)]"
-			rows="1"
+			class="block field-sizing-content max-h-32 min-h-12 w-full resize-none bg-transparent px-0.5 text-sm leading-5 outline-none placeholder:text-[var(--field-placeholder)]"
+			rows="2"
 			placeholder={m.agent_panel_placeholder({ agent: props.agent })}
 			aria-label={m.agent_panel_placeholder({ agent: props.agent })}
 			aria-autocomplete="list"
 			aria-controls={slash.open ? menuId : undefined}
 			aria-activedescendant={slash.open && slash.picked ? `${menuId}-${slash.picked.name}` : undefined}
 			bind:value={text}
+			bind:this={input}
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
-		<div class="mt-1.5 flex h-6 items-center gap-1">
-			<AgentAddMenu
-				agent={props.agent}
-				takesImages={props.takesImages}
-				canAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}
-				onImages={(files) => images.add(files)}
-				onAttachFile={() => (detached = null)}
-			/>
-			{#if modelData && modelGroups.length}
-				<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->
-				<MenuDropdown
-					groups={modelGroups}
-					placement="bottom-start"
-					onSelect={(v) => {
-						const [provider, ...rest] = String(v).split('::');
-						void applyModel({ provider, model: rest.join('::') });
-					}}
-				>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'切换模型（新对话生效）'}
-						>
-							<span class="max-w-28 truncate">{currentModelLabel}</span>
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-				<MenuDropdown
-					groups={effortGroups}
-					placement="bottom-start"
-					onSelect={(v) => void applyModel({ reasoningEffort: v === '' ? null : String(v) })}
-				>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'思考强度（新对话生效）'}
-						>
-							<span class="max-w-24 truncate">{currentEffortLabel}</span>
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-				<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'权限（新对话生效）'}
-						>
-							<span class="max-w-24 truncate">{currentPermLabel}</span>
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-				<PanelExpandToggle />
-			{/if}
-			{#each props.config as option (option.id)}
-				<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							aria-label={option.name}
-							use:tip={option.description ?? option.name}
-						>
-							{configOptionButton(option)}
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-			{/each}
-			<span class="flex-1"></span>
+		<div class="border-surface-200-800 mt-1.5 flex items-end gap-1.5 border-t pt-1.5">
+			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+				<AgentAddMenu
+					agent={props.agent}
+					takesImages={props.takesImages}
+					canAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}
+					onImages={(files) => images.add(files)}
+					onAttachFile={() => (detached = null)}
+				/>
+				{#if modelData && modelGroups.length}
+					<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->
+					<MenuDropdown
+						groups={modelGroups}
+						placement="bottom-start"
+						onSelect={(v) => {
+							const [provider, ...rest] = String(v).split('::');
+							void applyModel({ provider, model: rest.join('::') });
+						}}
+					>
+						{#snippet trigger(attrs)}
+							<button
+								{...attrs}
+								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
+								use:tip={'切换模型（新对话生效）'}
+							>
+								<span class="max-w-28 truncate">{currentModelLabel}</span>
+								<ChevronDown class="size-3 shrink-0" />
+							</button>
+						{/snippet}
+					</MenuDropdown>
+					<MenuDropdown
+						groups={effortGroups}
+						placement="bottom-start"
+						onSelect={(v) => void applyModel({ reasoningEffort: v === '' ? null : String(v) })}
+					>
+						{#snippet trigger(attrs)}
+							<button
+								{...attrs}
+								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
+								use:tip={'思考强度（新对话生效）'}
+							>
+								<span class="max-w-24 truncate">{currentEffortLabel}</span>
+								<ChevronDown class="size-3 shrink-0" />
+							</button>
+						{/snippet}
+					</MenuDropdown>
+					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
+						{#snippet trigger(attrs)}
+							<button
+								{...attrs}
+								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
+								use:tip={'权限（新对话生效）'}
+							>
+								<span class="max-w-24 truncate">{currentPermLabel}</span>
+								<ChevronDown class="size-3 shrink-0" />
+							</button>
+						{/snippet}
+					</MenuDropdown>
+					<PanelExpandToggle />
+				{/if}
+				{#each props.config as option (option.id)}
+					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
+						{#snippet trigger(attrs)}
+							<button
+								{...attrs}
+								class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
+								aria-label={option.name}
+								use:tip={option.description ?? option.name}
+							>
+								{configOptionButton(option)}
+								<ChevronDown class="size-3 shrink-0" />
+							</button>
+						{/snippet}
+					</MenuDropdown>
+				{/each}
+			</div>
 			{#if props.usage}
 				<AgentContextUsage
 					usage={props.usage}
@@ -411,7 +418,7 @@
 			{/if}
 			{#if props.working}
 				<button
-					class="btn-icon preset-tonal size-6 shrink-0 p-0"
+					class="btn-icon preset-tonal size-7 shrink-0 rounded-lg p-0"
 					use:tip={m.agent_panel_stop()}
 					aria-label={m.agent_panel_stop()}
 					onclick={props.onStop}
@@ -420,7 +427,7 @@
 				</button>
 			{:else}
 				<button
-					class="btn-icon preset-filled-primary-500 size-6 shrink-0 p-0"
+					class="btn-icon preset-filled-primary-500 size-7 shrink-0 rounded-lg p-0"
 					disabled={empty}
 					use:tip={m.agent_panel_send()}
 					aria-label={m.agent_panel_send()}
