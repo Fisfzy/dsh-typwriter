@@ -3,13 +3,15 @@
 // 事件翻译：DSH 的 durable 事件（user/message、assistant/message…）→ 面板现有的
 // ACP update 形状（agentItems.applyUpdate 消费），UI 组件零改动。
 import type { AcpBridge } from './acpBridge';
-import type { AcpEvent, ChatInfo } from './agentPanel.types';
+import type { AcpEvent, ChatInfo, PromptResult } from './agentPanel.types';
+import { cancelled, failure, messageOf, NativeTurnTracker } from './nativeTurn';
+import type { MessageLike, WireEvent } from './nativeTurn';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
 
 type SessionApi = {
 	available(): boolean;
 	create(opts: { cwd?: string; sessionId?: string }): Promise<{ sessionId: string; agentPreset?: string }>;
-	prompt(sessionId: string, text: string): Promise<{ accepted: boolean }>;
+	prompt(sessionId: string, text: string, requestId: string): Promise<{ accepted: boolean }>;
 	cancel(sessionId: string): Promise<unknown>;
 	list(): Promise<Array<{ sessionId: string; updatedAt: number; cwd?: string; blank?: boolean }>>;
 	page(sessionId: string, maxMessages?: number): Promise<{ records: unknown[]; hasMore: boolean } | null>;
@@ -82,14 +84,6 @@ function api(): SessionApi | undefined {
 	return (globalThis as { texpileSession?: SessionApi }).texpileSession;
 }
 
-type WireEvent = { type: string; seq: number; time: number } & Record<string, unknown>;
-type MessageLike = { role?: string; content?: Array<{ type?: string; text?: string }>; source?: { kind?: string; rpcId?: string } };
-
-function messageOf(event: WireEvent): MessageLike | null {
-	const payload = event['data'];
-	return payload && typeof payload === 'object' && 'message' in payload ? (payload.message as MessageLike) : null;
-}
-
 function textOf(message: MessageLike): string {
 	return (message.content ?? [])
 		.filter((p) => p?.type === 'text' && typeof p.text === 'string')
@@ -106,7 +100,9 @@ function toUpdate(
 	if (!message) return null;
 	if (event.type === 'user/message') {
 		// 自己发的这条本地已显示（send() push 过）：按 prompt 的 requestId 认出来跳过
-		if (message.source?.kind === 'user-rpc' && message.source.rpcId && ownRpcIds.has(message.source.rpcId)) return null;
+		const source = message.source;
+		if (source?.kind && source.kind !== 'user' && source.kind !== 'user-rpc') return null;
+		if (source?.rpcId && ownRpcIds.has(source.rpcId)) return null;
 		const text = textOf(message);
 		if (!text) return null;
 		return { sessionUpdate: 'user_message_chunk' as const, content: { type: 'text', text } };
@@ -121,6 +117,7 @@ function toUpdate(
 
 /** 工具调用事件的卡片 update（tool/call 挂起 → tool/result 完成），实时流与历史回放共用 */
 function toolUpdate(event: WireEvent): Record<string, unknown> | null {
+	if (event.type !== 'tool/call' && event.type !== 'tool/result') return null;
 	const d = event['data'] as { callId?: string; name?: string; message?: { content?: Array<{ type?: string; text?: string }> } } | null;
 	const callId = d?.callId;
 	if (!callId) return null;
@@ -145,6 +142,13 @@ function toolUpdate(event: WireEvent): Record<string, unknown> | null {
 	};
 }
 
+type PendingPrompt = {
+	cancelRequested: boolean;
+	cancel?: () => void;
+	requestCancel: () => void;
+	finish: (result: PromptResult, eventType?: string) => void;
+};
+
 // 有状态（持有 sessionId 与 follow 流），必须是单例：agentSession 每次操作都调
 // bridge() 取实例，若每次新建，前一次 start 绑定的会话就丢给了下一个闭包
 let cached: AcpBridge | undefined;
@@ -156,26 +160,35 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 
 	let sessionId: string | null = null;
 	let cancelFollow: (() => void) | null = null;
+	let followVersion = 0;
+	let followFailed = false;
 	/** 本窗口自己发的 prompt requestId：follow 流里认出来跳过（本地已显示） */
 	const ownRpcIds = new Set<string>();
 	let emit: ((e: AcpEvent) => void) | null = null;
-	/** prompt 的回复等待：assistant/message 到达即放行（agentSession.send 的状态机由此走完 working→ready） */
-	let releasePrompt: (() => void) | null = null;
+	let pending: PendingPrompt | null = null;
+	const turns = new NativeTurnTracker();
 	/** 本轮流式输出已累计的文本长度：assistant/message 落地时用它扣掉已流式显示的部分 */
 	let streamedLen = 0;
+
+	function observeTurn(event: WireEvent, live: boolean): void {
+		const result = turns.observe(event, live);
+		if (result) pending?.finish(result, event.type === 'agent/inbox/spliced' ? 'turn/aborted' : event.type);
+	}
 
 	function onFrame(frame: unknown): void {
 		const f = frame as {
 			type: string;
 			header?: { id?: string };
-			records?: WireEvent[];
+			records?: Array<WireEvent | { event: WireEvent }>;
 			event?: WireEvent;
 			frame?: { type: string; chunk?: { type?: string; text?: string } };
 		};
 		if (f.type === 'snapshot') {
 			// 打开/回放一个会话：历史 records 依序翻译（openChat 的回放语境里 user 也显示；
 			// 工具卡片同样回放，否则接续旧会话只剩文字、看不到 agent 做过什么）
-			for (const record of f.records ?? []) {
+			for (const entry of f.records ?? []) {
+				const record = ('event' in entry ? entry.event : entry) as WireEvent;
+				observeTurn(record, false);
 				const tool = toolUpdate(record);
 				if (tool) {
 					emit?.({ type: 'update', update: tool as never });
@@ -196,14 +209,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			return;
 		}
 		if (f.type === 'event' && f.event) {
-			// 一轮真正的结束：画布的活动条据此收起（assistant/message 在中间步骤就会到，不能用它判断）
-			if (f.event.type === 'turn/end' || f.event.type === 'turn/error' || f.event.type === 'turn/aborted') {
-				try {
-					window.dispatchEvent(new CustomEvent('typwriter:agent-turn-end', { detail: { type: f.event.type, sessionId } }));
-				} catch {
-					/* ignore */
-				}
-			}
+			observeTurn(f.event, true);
 			// 工具调用：tool/call（挂起）→ tool/result（完成/失败），按 callId 配对成步骤卡片
 			if (f.event.type === 'tool/call' || f.event.type === 'tool/result') {
 				const tool = toolUpdate(f.event);
@@ -221,7 +227,6 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				const full = textOf(messageOf(f.event) ?? { content: [] });
 				const tail = full.slice(streamedLen);
 				streamedLen = 0;
-				releasePrompt?.();
 				if (tail) emit?.({ type: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: tail } } });
 				return;
 			}
@@ -230,10 +235,14 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		}
 	}
 
-	async function attach(id: string): Promise<void> {
+	async function attach(gateway: SessionApi, id: string): Promise<void> {
+		const version = ++followVersion;
+		pending?.finish(cancelled());
 		cancelFollow?.();
 		cancelFollow = null;
 		sessionId = id;
+		followFailed = false;
+		turns.reset();
 		streamedLen = 0;
 		if (activeRoot) pinSession(activeRoot, id);
 		// takesSelection：视觉/源码编辑器的划选以 pill 跟随消息（native 侧序列化进文本，见 prompt）
@@ -246,11 +255,21 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			takesSelection: true,
 			takesImages: false
 		});
-		cancelFollow =
-			(await api()?.follow(id, {
-				onFrame,
-				onError: (e) => emit?.({ type: 'state', state: 'failed', detail: `会话流断开：${e.message}` })
-			})) ?? null;
+		function failFollow(message: string): void {
+			if (version !== followVersion) return;
+			followFailed = true;
+			pending?.finish(failure(message));
+			emit?.({ type: 'state', state: 'failed', detail: message });
+		}
+		const unfollow = await gateway.follow(id, {
+			onFrame: (frame) => {
+				if (version === followVersion) onFrame(frame);
+			},
+			onError: (e) => failFollow(`会话流断开：${e.message}`),
+			onDone: () => failFollow('会话流已关闭')
+		});
+		if (version === followVersion) cancelFollow = unfollow;
+		else unfollow();
 	}
 
 	const bridge: AcpBridge = {
@@ -274,7 +293,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 					target = mine.filter((c) => !c.blank).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
 				}
 				const r = await session.create({ cwd: root, sessionId: target });
-				await attach(r.sessionId);
+				await attach(session, r.sessionId);
 				return { ok: true as const, agent: 'dsh' as const };
 			} catch (e) {
 				console.error('[typwriter] native start failed:', e);
@@ -282,7 +301,10 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			}
 		},
 		async prompt(blocks) {
-			if (!sessionId) return { ok: false as const, error: '会话未就绪', stopReason: 'error', changes: [] };
+			if (!sessionId || followFailed) return failure('会话未就绪');
+			if (pending) return failure('上一轮 AGENT 请求尚未结束');
+			const id = sessionId;
+			const version = followVersion;
 			// 网关这条链路只收文本：划选 pill（resource，file://…#Lfirst:last）序列化成文字随行，
 			// 图片 v1 仍不带（models 未验证识图；deepseek-v4 支持后在 imageBlocks 处接）
 			const words = blocks
@@ -303,41 +325,57 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			}
 			const requestId = 'native-req-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 			ownRpcIds.add(requestId);
-			// 回复等待：assistant/message 或 3 分钟兜底（取消也放行）
-			const done = new Promise<void>((resolve) => {
-				const timer = setTimeout(() => resolve(), 180000);
-				releasePrompt = () => {
+			const { promise, resolve } = Promise.withResolvers<{ result: PromptResult; eventType?: string }>();
+			const timer = setTimeout(() => prompt.finish(failure('未收到 AGENT 轮次结束事件（3 分钟超时）')), 180000);
+			let cancelTimer: ReturnType<typeof setTimeout> | undefined;
+			const prompt: PendingPrompt = {
+				cancelRequested: false,
+				requestCancel() {
+					if (prompt.cancelRequested) return;
+					prompt.cancelRequested = true;
+					cancelTimer = setTimeout(() => prompt.finish(failure('未收到 AGENT 取消确认')), 15000);
+					prompt.cancel?.();
+				},
+				finish(result, eventType) {
+					if (pending !== prompt) return;
+					pending = null;
+					turns.clear();
 					clearTimeout(timer);
-					resolve();
-				};
-			});
-			try {
-				// 网关 RPC 自身也可能不回答（网关挂死/连接停滞）：180s 的 done 兜底在
-				// await session.prompt 之后，够不着这一行——没有这层 race，发送按钮会永远转圈。
-				// 比 done 的时钟略长：正常路径优先由 assistant/message 或 done 放行。
-				const rpc: Promise<{ accepted: boolean }> = session.prompt(sessionId, text);
-				rpc.catch(() => {}); // 超时后迟到的拒绝不产生未处理异常
-				await Promise.race([
-					rpc,
-					new Promise<never>((_, reject) => {
-						setTimeout(() => reject(new Error('网关超时未应答（3 分钟）')), 185000);
-					})
-				]);
-				await done;
-				// 轮次结束：会话的 updatedAt 变了，重发 ready 让面板刷新历史列表（时间/排序跟上）
-				if (sessionId) {
-					emit?.({ type: 'state', state: 'ready', title: 'DeepSeek Harness', chat: sessionId, history: true });
+					clearTimeout(cancelTimer);
+					resolve({ result, eventType });
 				}
-				return { ok: true as const, stopReason: 'end_turn', changes: [] };
-			} catch (e) {
-				return { ok: false as const, error: String((e as Error).message || e), stopReason: 'error', changes: [] };
-			} finally {
-				releasePrompt = null;
+			};
+			pending = prompt;
+			turns.track(requestId);
+			void (async () => {
+				try {
+					const { accepted } = await session.prompt(id, text, requestId);
+					if (pending !== prompt) return;
+					if (!accepted) {
+						prompt.finish(failure('网关未接受 AGENT 请求'));
+						return;
+					}
+					prompt.cancel = () => {
+						void session.cancel(id).catch((e: unknown) => prompt.finish(failure(e instanceof Error ? e.message : String(e))));
+					};
+					if (prompt.cancelRequested) prompt.cancel();
+				} catch (e) {
+					prompt.finish(failure(e instanceof Error ? e.message : String(e)));
+				}
+			})();
+			const { result, eventType } = await promise;
+			if (version === followVersion) {
+				window.dispatchEvent(
+					new CustomEvent('typwriter:agent-turn-end', {
+						detail: { type: eventType ?? 'turn/error', sessionId: id, stopReason: result.stopReason, error: result.error }
+					})
+				);
+				if (!followFailed) emit?.({ type: 'state', state: 'ready', title: 'DeepSeek Harness', chat: id, history: true });
 			}
+			return result;
 		},
 		cancel() {
-			if (sessionId) void session.cancel(sessionId);
-			releasePrompt?.();
+			pending?.requestCancel();
 		},
 		answer() {
 			/* 原生会话的审批走 DSH 自己的会话 UI；面板暂不承接权限卡 */
@@ -364,7 +402,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		},
 		async openChat(id) {
 			try {
-				await attach(id);
+				await attach(session, id);
 				return { ok: true };
 			} catch (e) {
 				return { ok: false, error: String((e as Error).message || e) };
@@ -372,6 +410,8 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		},
 		close() {
 			// 会话本体保留在 DSH（侧栏继续可见可续聊）；这里只断开自己的事件流
+			followVersion++;
+			pending?.finish(cancelled());
 			cancelFollow?.();
 			cancelFollow = null;
 			sessionId = null;
