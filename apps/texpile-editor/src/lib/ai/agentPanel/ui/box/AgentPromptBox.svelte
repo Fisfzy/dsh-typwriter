@@ -129,7 +129,10 @@
 				models?: Array<{ id: string; name?: string; reasoning?: { efforts?: CatalogEffort[] } }>;
 			}>;
 		}>;
-		selectModel?: (sessionId: string, sel: Partial<ModelSel>) => Promise<{ selected: ModelSel }>;
+		selectModel?: (
+			sessionId: string,
+			sel: { provider: string; model: string; reasoningEffort?: string }
+		) => Promise<{ selected: ModelSel }>;
 	};
 	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: string[] } | null>(null);
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
@@ -170,11 +173,16 @@
 		if (!modelData) return;
 		// 原生：作用于当前会话（agentSession.chat 即 sessionId），立即生效
 		if (nativeSession?.selectModel && agentSession.chat) {
+			const provider = patch.provider ?? modelData.current.provider;
+			const model = patch.model ?? modelData.current.model;
+			if (!provider || !model) return;
 			try {
-				const next = { ...modelData.current, ...patch };
-				const r = await nativeSession.selectModel(agentSession.chat, patch);
+				const r = await nativeSession.selectModel(agentSession.chat, {
+					provider,
+					model,
+					reasoningEffort: patch.reasoningEffort ?? undefined
+				});
 				if (r?.selected) modelData = { ...modelData, current: r.selected };
-				else modelData = { ...modelData, current: next };
 			} catch {
 				/* 会话可能刚切换：保持现状 */
 			}
