@@ -40,7 +40,7 @@
 
 #### 可选：连接本机 ACP 代理
 
-默认继续用 DeepSeek Harness。要接入其他代理，先在**运行 DSH 的机器和账号**下安装并登录支持 ACP v1（stdio）的代理。例如，安装 [Codex ACP 适配器](https://github.com/agentclientprotocol/codex-acp) 后，用 Codex CLI 执行 `codex login`。
+默认继续用 DeepSeek Harness。在 **偏好设置 → AI 助手 → 本地 ACP** 查看宿主配置状态和配置说明；「已配置」不代表代理已登录。要接入其他代理，先在**运行 DSH 的机器和账号**下安装并登录支持 ACP v1（stdio）的代理。例如，安装 [Codex ACP 适配器](https://github.com/agentclientprotocol/codex-acp) 后，用 Codex CLI 执行 `codex login`。
 
 启动 DSH 前，将 `TYPWRITER_LOCAL_ACP` 设为 JSON 数组：第一项为可执行文件的绝对路径，随后每项为一个原样传入的参数。重启 DSH，打开论文目录，在右侧 AGENT 面板顶部选 **Local ACP**。例如在 Linux/macOS：
 

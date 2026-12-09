@@ -449,6 +449,71 @@ import { typstColumnCommands } from '$lib/languages/typst/visual/table/tableStru
     "replace": "\t</div>\n\t{#if images.refused}<p class=\"text-muted mt-1 px-1 text-xs\">{m.agent_panel_no_images({ agent: props.agent })}</p>{/if}\n\t{#if !props.localAcp}<PermissionConfirm />{/if}\n</div>"
   },
 
+  {
+    "id": "agent.local-acp-prefs-zh-Hans",
+    "why": "Translate the Local ACP status and host configuration guide.",
+    "file": "apps/texpile-editor/messages/zh-Hans.json",
+    "search": "\t\"prefs_ai_agent_custom\": \"自定义命令\",\n",
+    "replace": "\t\"prefs_ai_agent_custom\": \"自定义命令\",\n\t\"prefs_local_acp\": \"本地 ACP\",\n\t\"prefs_local_acp_note\": \"在运行 DSH 的主机上配置代理，供 AGENT 对话使用。\",\n\t\"prefs_local_acp_configured\": \"已配置\",\n\t\"prefs_local_acp_unconfigured\": \"未配置\",\n\t\"prefs_local_acp_guide\": \"查看配置说明\",\n\t\"prefs_local_acp_guide_title\": \"本地 ACP 配置说明\",\n\t\"prefs_local_acp_install\": \"在运行 DSH 的主机上安装支持 ACP v1（stdio）的代理，并按该代理的说明登录。\",\n\t\"prefs_local_acp_env\": \"在启动 DSH 前设置环境变量 {variable}。填写 JSON 数组：第一项是可执行文件的绝对路径，后续项是参数。Windows 请使用 .exe 路径。\",\n\t\"prefs_local_acp_restart\": \"完全退出并重启 DSH，打开论文目录，在 AGENT 对话顶部选择 Local ACP。要停用，请删除环境变量并重启 DSH。\",\n\t\"prefs_local_acp_security\": \"代理以宿主账号运行，论文目录不是沙箱。只使用信任的代理，不要将凭证放进启动参数。\",\n"
+  },
+  {
+    "id": "agent.local-acp-prefs-zh-Hant",
+    "why": "Translate the Local ACP status and host configuration guide.",
+    "file": "apps/texpile-editor/messages/zh-Hant.json",
+    "search": "\t\"prefs_ai_agent_custom\": \"自訂指令\",\n",
+    "replace": "\t\"prefs_ai_agent_custom\": \"自訂指令\",\n\t\"prefs_local_acp\": \"本機 ACP\",\n\t\"prefs_local_acp_note\": \"在執行 DSH 的主機上設定代理，供 AGENT 對話使用。\",\n\t\"prefs_local_acp_configured\": \"已設定\",\n\t\"prefs_local_acp_unconfigured\": \"未設定\",\n\t\"prefs_local_acp_guide\": \"查看設定說明\",\n\t\"prefs_local_acp_guide_title\": \"本機 ACP 設定說明\",\n\t\"prefs_local_acp_install\": \"在執行 DSH 的主機上安裝支援 ACP v1（stdio）的代理，並依代理的說明登入。\",\n\t\"prefs_local_acp_env\": \"啟動 DSH 前設定環境變數 {variable}。填入 JSON 陣列：第一項是執行檔的絕對路徑，之後是引數。Windows 請使用 .exe 路徑。\",\n\t\"prefs_local_acp_restart\": \"完全結束並重新啟動 DSH，開啟論文資料夾，在 AGENT 對話頂端選取 Local ACP。若要停用，請移除環境變數並重新啟動 DSH。\",\n\t\"prefs_local_acp_security\": \"代理以主機帳號執行，論文資料夾不是沙箱。只使用信任的代理，不要將憑證放入啟動引數。\",\n"
+  },
+  {
+    "id": "agent.local-acp-prefs-en",
+    "why": "Translate the Local ACP status and host configuration guide.",
+    "file": "apps/texpile-editor/messages/en.json",
+    "search": "\t\"prefs_ai_agent_custom\": \"Custom command\",\n",
+    "replace": "\t\"prefs_ai_agent_custom\": \"Custom command\",\n\t\"prefs_local_acp\": \"Local ACP\",\n\t\"prefs_local_acp_note\": \"Configure an agent on the DSH host for use in Agent chat.\",\n\t\"prefs_local_acp_configured\": \"Configured\",\n\t\"prefs_local_acp_unconfigured\": \"Not configured\",\n\t\"prefs_local_acp_guide\": \"View setup guide\",\n\t\"prefs_local_acp_guide_title\": \"Set up Local ACP\",\n\t\"prefs_local_acp_install\": \"Install an ACP v1 (stdio) agent on the machine running DSH and follow the agent’s sign-in instructions.\",\n\t\"prefs_local_acp_env\": \"Before starting DSH, set the {variable} environment variable to a JSON array. Put the absolute executable path first, followed by any arguments. On Windows, use an .exe path.\",\n\t\"prefs_local_acp_restart\": \"Fully quit and restart DSH, open the paper folder, then select Local ACP at the top of Agent chat. To disable it, remove the environment variable and restart DSH.\",\n\t\"prefs_local_acp_security\": \"The agent runs as the host user. The paper folder is not a sandbox. Use only agents you trust and keep credentials out of launch arguments.\",\n"
+  },
+  {
+    "id": "agent.local-acp-prefs-de",
+    "why": "Translate the Local ACP status and host configuration guide.",
+    "file": "apps/texpile-editor/messages/de.json",
+    "search": "\t\"prefs_ai_agent_custom\": \"Eigener Befehl\",\n",
+    "replace": "\t\"prefs_ai_agent_custom\": \"Eigener Befehl\",\n\t\"prefs_local_acp\": \"Lokales ACP\",\n\t\"prefs_local_acp_note\": \"Richte auf dem DSH-Host einen Agenten für den Agenten-Chat ein.\",\n\t\"prefs_local_acp_configured\": \"Konfiguriert\",\n\t\"prefs_local_acp_unconfigured\": \"Nicht konfiguriert\",\n\t\"prefs_local_acp_guide\": \"Einrichtungsanleitung\",\n\t\"prefs_local_acp_guide_title\": \"Lokales ACP einrichten\",\n\t\"prefs_local_acp_install\": \"Installiere auf dem Rechner, auf dem DSH läuft, einen ACP-v1-Agenten (stdio) und folge dessen Anmeldeanleitung.\",\n\t\"prefs_local_acp_env\": \"Setze vor dem Start von DSH die Umgebungsvariable {variable} auf ein JSON-Array. An erster Stelle steht der absolute Programmpfad, danach folgen die Argumente. Verwende unter Windows einen .exe-Pfad.\",\n\t\"prefs_local_acp_restart\": \"Beende DSH vollständig und starte es neu. Öffne den Projektordner und wähle oben im Agenten-Chat Local ACP. Zum Deaktivieren entferne die Umgebungsvariable und starte DSH neu.\",\n\t\"prefs_local_acp_security\": \"Der Agent läuft mit deinem Benutzerkonto auf dem Host. Der Projektordner ist keine Sandbox. Verwende nur vertrauenswürdige Agenten und übergib keine Zugangsdaten als Startargumente.\",\n"
+  },
+  {
+    "id": "agent.local-acp-prefs-pt-BR",
+    "why": "Translate the Local ACP status and host configuration guide.",
+    "file": "apps/texpile-editor/messages/pt-BR.json",
+    "search": "\t\"prefs_ai_agent_custom\": \"Comando personalizado\",\n",
+    "replace": "\t\"prefs_ai_agent_custom\": \"Comando personalizado\",\n\t\"prefs_local_acp\": \"ACP local\",\n\t\"prefs_local_acp_note\": \"Configure um agente na máquina que executa o DSH para uso no chat de agentes.\",\n\t\"prefs_local_acp_configured\": \"Configurado\",\n\t\"prefs_local_acp_unconfigured\": \"Não configurado\",\n\t\"prefs_local_acp_guide\": \"Ver guia de configuração\",\n\t\"prefs_local_acp_guide_title\": \"Configurar o ACP local\",\n\t\"prefs_local_acp_install\": \"Instale um agente ACP v1 (stdio) na máquina que executa o DSH e siga as instruções de login do agente.\",\n\t\"prefs_local_acp_env\": \"Antes de iniciar o DSH, defina a variável de ambiente {variable} como uma lista JSON. O primeiro item é o caminho absoluto do executável, seguido dos argumentos. No Windows, use o caminho de um arquivo .exe.\",\n\t\"prefs_local_acp_restart\": \"Feche completamente e reinicie o DSH, abra a pasta do artigo e selecione Local ACP no topo do chat. Para desativar, remova a variável de ambiente e reinicie o DSH.\",\n\t\"prefs_local_acp_security\": \"O agente é executado com a conta da máquina hospedeira. A pasta do artigo não é uma sandbox. Use apenas agentes confiáveis e não inclua credenciais nos argumentos de inicialização.\",\n"
+  },
+
+  {
+    "id": "agent.local-acp-prefs-imports",
+    "why": "Show the host-configured Local ACP status and setup guide in AI preferences.",
+    "file": "apps/texpile-editor/src/lib/modals/window/PrefsAiPanel.svelte",
+    "search": "\timport McpManager from './McpManager.svelte';\n\timport AgentPanelPrefs from '$lib/ai/agentPanel/ui/AgentPanelPrefs.svelte';\n\timport { setAiOff } from '$lib/ai/aiSwitch';\n\timport PrefsRow from './rows/PrefsRow.svelte';\n\timport { m } from '$lib/paraglide/messages';",
+    "replace": "\timport McpManager from './McpManager.svelte';\n\timport AgentPanelPrefs from '$lib/ai/agentPanel/ui/AgentPanelPrefs.svelte';\n\timport { localAcpBridge } from '$lib/ai/agentPanel/acpBridge';\n\timport { setAiOff } from '$lib/ai/aiSwitch';\n\timport Modal from '../Modal.svelte';\n\timport PrefsRow from './rows/PrefsRow.svelte';\n\timport { m } from '$lib/paraglide/messages';"
+  },
+  {
+    "id": "agent.local-acp-prefs-state",
+    "why": "Show the host-configured Local ACP status and setup guide in AI preferences.",
+    "file": "apps/texpile-editor/src/lib/modals/window/PrefsAiPanel.svelte",
+    "search": "\t/** the instructions modal, stacked above Preferences */\n\tlet setupOpen = $state(false);\n\n\tfunction nativeMcp() {",
+    "replace": "\t/** the instructions modal, stacked above Preferences */\n\tlet setupOpen = $state(false);\n\tlet localAcpHelpOpen = $state(false);\n\tconst localAcpConfigured = !!localAcpBridge();\n\tconst windowsAcpExample = String.raw`[\"C:\\\\path\\\\to\\\\agent.exe\"]`;\n\tconst unixAcpExample = '[\"/absolute/path/to/agent\"]';\n\n\tfunction nativeMcp() {"
+  },
+  {
+    "id": "agent.local-acp-prefs-row",
+    "why": "Show the host-configured Local ACP status and setup guide in AI preferences.",
+    "file": "apps/texpile-editor/src/lib/modals/window/PrefsAiPanel.svelte",
+    "search": "{/snippet}\n\n<!-- ===== 论文助手（DSH）的运行预设 ===== -->\n<div class=\"border-surface-200-800 border-b py-3\">",
+    "replace": "{/snippet}\n\n<PrefsRow id=\"local-acp\" layout=\"block\">\n\t{#snippet children(row)}\n\t\t<div class=\"flex items-center justify-between gap-6\">\n\t\t\t<div class=\"min-w-0\">\n\t\t\t\t<div class=\"flex flex-wrap items-center gap-2\">\n\t\t\t\t\t<span class=\"text-sm font-medium\">{row.label()}</span>\n\t\t\t\t\t<span class=\"badge {localAcpConfigured ? 'preset-tonal-primary' : 'preset-tonal'} text-xs\">\n\t\t\t\t\t\t{localAcpConfigured ? m.prefs_local_acp_configured() : m.prefs_local_acp_unconfigured()}\n\t\t\t\t\t</span>\n\t\t\t\t</div>\n\t\t\t\t<p class=\"text-muted mt-1 text-xs\">{row.note?.()}</p>\n\t\t\t</div>\n\t\t\t<button type=\"button\" class=\"btn btn-xs preset-tonal shrink-0\" onclick={() => (localAcpHelpOpen = true)}>\n\t\t\t\t{m.prefs_local_acp_guide()}\n\t\t\t</button>\n\t\t</div>\n\t{/snippet}\n</PrefsRow>\n\n<Modal bind:open={localAcpHelpOpen} title={m.prefs_local_acp_guide_title()} z=\"z-1400\" card=\"max-h-full max-w-lg overflow-y-auto p-5\">\n\t<ol class=\"text-surface-800-200 list-decimal space-y-3 pl-5 text-sm\">\n\t\t<li>{m.prefs_local_acp_install()}</li>\n\t\t<li>\n\t\t\t{m.prefs_local_acp_env({ variable: 'TYPWRITER_LOCAL_ACP' })}\n\t\t\t<div class=\"bg-surface-200-800 mt-2 space-y-1 rounded-lg p-3 text-xs\">\n\t\t\t\t<p>Windows: <code class=\"break-all\">{windowsAcpExample}</code></p>\n\t\t\t\t<p>Linux / macOS: <code class=\"break-all\">{unixAcpExample}</code></p>\n\t\t\t</div>\n\t\t</li>\n\t\t<li>{m.prefs_local_acp_restart()}</li>\n\t</ol>\n\t<p class=\"text-muted mt-4 text-xs leading-relaxed\">{m.prefs_local_acp_security()}</p>\n</Modal>\n\n<!-- ===== 论文助手（DSH）的运行预设 ===== -->\n<div class=\"border-surface-200-800 border-b py-3\">"
+  },
+  {
+    "id": "agent.local-acp-prefs-search",
+    "why": "Show the host-configured Local ACP status and setup guide in AI preferences.",
+    "file": "apps/texpile-editor/src/lib/modals/window/search/prefsRows.ts",
+    "search": "\t{ id: 'check-updates', tab: 'startup', label: () => m.prefs_check_updates() },\n\n\t{ id: 'ai-off', tab: 'ai', label: () => m.prefs_ai_off(), note: () => m.prefs_ai_off_note() },\n\t{ id: 'mcp', tab: 'ai', label: () => m.prefs_mcp(), note: () => m.prefs_mcp_note() },",
+    "replace": "\t{ id: 'check-updates', tab: 'startup', label: () => m.prefs_check_updates() },\n\n\t{ id: 'local-acp', tab: 'ai', label: () => m.prefs_local_acp(), note: () => m.prefs_local_acp_note() },\n\t{ id: 'ai-off', tab: 'ai', label: () => m.prefs_ai_off(), note: () => m.prefs_ai_off_note() },\n\t{ id: 'mcp', tab: 'ai', label: () => m.prefs_mcp(), note: () => m.prefs_mcp_note() },"
+  },
+
   // ---------- 布局：横向三栏 ----------
   {
     id: "layout.columns3-type",

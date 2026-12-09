@@ -228,6 +228,7 @@ const STATIC_ROWS = [
 	{ id: 'reopen-last-folder', tab: 'startup', label: () => m.prefs_reopen_last_folder() },
 	{ id: 'check-updates', tab: 'startup', label: () => m.prefs_check_updates() },
 
+	{ id: 'local-acp', tab: 'ai', label: () => m.prefs_local_acp(), note: () => m.prefs_local_acp_note() },
 	{ id: 'ai-off', tab: 'ai', label: () => m.prefs_ai_off(), note: () => m.prefs_ai_off_note() },
 	{ id: 'mcp', tab: 'ai', label: () => m.prefs_mcp(), note: () => m.prefs_mcp_note() },
 	{ id: 'ai-agent', tab: 'ai', label: () => m.prefs_ai_agent(), note: () => m.prefs_ai_agent_note() },
