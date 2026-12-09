@@ -154,7 +154,14 @@ export function warnScopeViolation(message: string, onRevert: () => void | Promi
 // turn/end 由 nativeBridge 在会话流里看到后转发过来；一轮也可能被用户取消
 try {
 	if (typeof window !== 'undefined') {
-		window.addEventListener('typwriter:agent-turn-end', () => finishAgentActivity());
+		window.addEventListener('typwriter:agent-turn-end', (event) => {
+			const { stopReason, error } = (event as CustomEvent<{ stopReason?: string; error?: string }>).detail ?? {};
+			if (stopReason === 'cancelled') {
+				active = false;
+				dismiss();
+			} else if (error) failAgentActivity(error);
+			else finishAgentActivity();
+		});
 	}
 } catch {
 	/* ignore */

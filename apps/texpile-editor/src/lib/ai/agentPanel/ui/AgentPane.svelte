@@ -22,11 +22,11 @@
 	let { width = 420, onStartResize, onResizeByKey, onClose }: Props = $props();
 
 	const blocked = $derived(agentUnavailable());
-	const title = $derived(agentSession.agent ? agentLabel(agentSession.agent) : 'AGENT 对话');
+	const agentName = $derived(agentSession.agent ? agentLabel(agentSession.agent) : null);
 </script>
 
 <aside
-	class="bg-surface-50-950 relative flex min-h-0 min-w-0 flex-col border-l"
+	class="border-surface-200-800 bg-surface-50-950 relative flex min-h-0 min-w-0 flex-col border-l"
 	style="grid-column: 4; grid-row: 2; width: {width}px"
 	aria-label="AGENT 对话"
 >
@@ -41,26 +41,27 @@
 		onmousedown={onStartResize}
 		onkeydown={onResizeByKey}
 	></div>
-	<header class="border-surface-200-800 flex shrink-0 items-center gap-2 border-b px-2 py-1">
-		<Bot class="size-4 opacity-70" />
-		{#if !blocked && localAcpBridge()}
-			<select
-				class="max-w-44 truncate bg-transparent text-xs font-medium"
-				aria-label={m.agent_panel_choose()}
-				value={agentSession.provider}
-				disabled={agentSession.state === 'starting' || agentSession.state === 'working'}
-				onchange={(event) => void agentSession.selectProvider(event.currentTarget.value === 'custom' ? 'custom' : 'dsh')}
-			>
-				<option value="dsh">{agentLabel('dsh')}</option>
-				<option value="custom">{agentSession.provider === 'custom' && agentSession.name ? agentSession.name : 'Local ACP'}</option>
-			</select>
-		{:else}
-			<span class="truncate text-xs font-medium">{title}</span>
-		{/if}
-		{#if agentSession.history && agentSession.chats.length}
-			<span class="text-muted shrink-0 text-[10px]">{agentSession.chats.length}</span>
-		{/if}
-		<span class="flex-1"></span>
+	<header class="border-surface-200-800 bg-surface-100-900 flex shrink-0 items-center gap-2 border-b px-3 py-2">
+		<span class="bg-primary-tint text-primary-ink grid size-8 shrink-0 place-items-center rounded-lg">
+			<Bot class="size-4" />
+		</span>
+		<div class="min-w-0 flex-1">
+			<h2 class="truncate text-sm leading-5 font-semibold">Agent 对话</h2>
+			{#if !blocked && localAcpBridge()}
+				<select
+					class="text-muted block max-w-full truncate bg-transparent text-xs leading-4"
+					aria-label={m.agent_panel_choose()}
+					value={agentSession.provider}
+					disabled={agentSession.state === 'starting' || agentSession.state === 'working'}
+					onchange={(event) => void agentSession.selectProvider(event.currentTarget.value === 'custom' ? 'custom' : 'dsh')}
+				>
+					<option value="dsh">{agentLabel('dsh')}</option>
+					<option value="custom">{agentSession.provider === 'custom' && agentSession.name ? agentSession.name : 'Local ACP'}</option>
+				</select>
+			{:else if agentName}
+				<p class="text-muted truncate text-xs leading-4">{agentName}</p>
+			{/if}
+		</div>
 		{#if agentSession.history || agentSession.provider === 'custom'}
 			<button
 				class="btn-icon btn-icon-sm"
@@ -73,7 +74,7 @@
 			</button>
 		{/if}
 		{#if agentSession.history}
-			<Popover positioning={{ placement: 'bottom-end', offset: { mainAxis: 2 } }} autoFocus={false}>
+			<Popover positioning={{ placement: 'bottom-end', offset: { mainAxis: 8 } }} autoFocus={false}>
 				<Popover.Trigger class="btn-icon btn-icon-sm" aria-label="历史对话">
 					{#snippet element(attrs)}
 						<button {...attrs} use:tip={'历史对话'}><History class="size-4" /></button>

@@ -1,7 +1,5 @@
 <script lang="ts">
-	// One message. The reader's sits apart at the right; the agent's (Markdown) and the error a turn ended with are
-	// plain text. No avatar and no name: whose it is shows by where it sits, as in other chats
-	import { CircleAlert } from '@lucide/svelte';
+	import { Bot, CircleAlert } from '@lucide/svelte';
 	import { renderMarkdown } from '../../agentMarkdown';
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import { imageUrl } from '../../attach/pastedImages';
@@ -10,14 +8,14 @@
 	import { m } from '$lib/paraglide/messages';
 	import type { Attached, PastedImage } from '../../agentPanel.types';
 
-	type Props = { kind: 'user' | 'agent' | 'error'; text: string; attached?: Attached[] | null; images?: PastedImage[] };
+	type Props = { kind: 'user' | 'agent' | 'error'; text: string; agent: string; attached?: Attached[] | null; images?: PastedImage[] };
 	const props: Props = $props();
 	const html = $derived(props.kind === 'agent' ? renderMarkdown(props.text) : '');
 </script>
 
 {#if props.kind === 'user'}
 	<!-- what it went with above it, as chats show what was attached -->
-	<div class="ml-auto flex max-w-[85%] flex-col items-end gap-1">
+	<div class="ms-auto flex w-fit max-w-[88%] flex-col items-end gap-1.5">
 		{#if props.attached?.length}
 			<div class="flex flex-wrap justify-end gap-1">
 				{#each props.attached as a (a.path + (a.lines ? `#${a.lines.first}` : ''))}
@@ -44,21 +42,41 @@
 			</div>
 		{/if}
 		{#if props.text.trim()}
-			<p class="bg-surface-100-900 rounded-container px-3 py-1.5 text-sm leading-relaxed break-words whitespace-pre-wrap">{props.text}</p>
+			<p
+				class="border-surface-200-800 bg-surface-100-900 max-w-full rounded-xl rounded-ee-sm border px-3 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap"
+			>
+				{props.text}
+			</p>
 		{/if}
 	</div>
 {:else if props.kind === 'agent'}
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it with html off: the agent's own HTML stays text -->
-	<div class="agent-markdown text-sm leading-relaxed break-words">{@html html}</div>
+	<div class="min-w-0">
+		<div class="mb-1.5 flex min-w-0 items-center gap-2">
+			<span class="bg-primary-tint text-primary-ink grid size-6 shrink-0 place-items-center rounded-md">
+				<Bot class="size-3.5" />
+			</span>
+			<span class="truncate text-xs font-semibold">{props.agent}</span>
+		</div>
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it with html off: the agent's own HTML stays text -->
+		<div class="agent-markdown text-sm leading-relaxed [overflow-wrap:anywhere]">{@html html}</div>
+	</div>
 {:else}
-	<p class="text-error-ink flex gap-1.5 text-sm leading-relaxed break-words whitespace-pre-wrap">
-		<CircleAlert class="mt-0.5 size-4 shrink-0" /><span class="min-w-0">{props.text}</span>
+	<p
+		class="border-error-wash bg-error-tonal text-error-ink flex gap-2 rounded-lg border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap"
+	>
+		<CircleAlert class="mt-0.5 size-4 shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]">{props.text}</span>
 	</p>
 {/if}
 
 <style>
 	.agent-markdown :global(p) {
-		margin: 0.15rem 0 0.35rem;
+		margin: 0 0 0.5rem;
+	}
+	.agent-markdown > :global(:last-child) {
+		margin-bottom: 0;
+	}
+	.agent-markdown :global(img) {
+		max-width: 100%;
 	}
 	.agent-markdown :global(:is(ul, ol)) {
 		margin: 0.15rem 0 0.35rem;
