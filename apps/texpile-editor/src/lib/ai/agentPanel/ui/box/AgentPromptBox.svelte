@@ -215,9 +215,6 @@
 	$effect(() => {
 		if (!props.localAcp) loadPermission();
 	});
-	function applyPermission(preset: string): void {
-		selectPermission(preset);
-	}
 	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
 	const GROUP_VISIBLE = 8;
 	const modelGroups = $derived.by(() => {
@@ -390,7 +387,7 @@
 							)}
 						{/snippet}
 					</MenuDropdown>
-					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
+					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => selectPermission(String(v))}>
 						{#snippet trigger(attrs)}
 							{@render settingTrigger(attrs, currentPermLabel, '权限（新对话生效）')}
 						{/snippet}

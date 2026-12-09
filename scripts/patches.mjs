@@ -431,8 +431,15 @@ import { typstColumnCommands } from '$lib/languages/typst/visual/table/tableStru
     "id": "agent.local-acp-native-permission",
     "why": "Route the opt-in local ACP provider independently of native DSH.",
     "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
-    "search": "\tconst permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);\n\t$effect(() => {\n\t\tloadPermission();\n\t});\n\tfunction applyPermission(preset: string): void {",
-    "replace": "\tconst permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);\n\t$effect(() => {\n\t\tif (!props.localAcp) loadPermission();\n\t});\n\tfunction applyPermission(preset: string): void {"
+    "search": "\tconst permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);\n\t$effect(() => {\n\t\tloadPermission();\n\t});\n\tfunction applyPermission(preset: string): void {\n\t\tselectPermission(preset);\n\t}",
+    "replace": "\tconst permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);\n\t$effect(() => {\n\t\tif (!props.localAcp) loadPermission();\n\t});"
+  },
+  {
+    "id": "agent.local-acp-native-permission-select",
+    "why": "Call the native permission selector directly.",
+    "file": "apps/texpile-editor/src/lib/ai/agentPanel/ui/box/AgentPromptBox.svelte",
+    "search": "<MenuDropdown groups={permGroups} placement=\"bottom-start\" onSelect={(v) => applyPermission(String(v))}>",
+    "replace": "<MenuDropdown groups={permGroups} placement=\"bottom-start\" onSelect={(v) => selectPermission(String(v))}>"
   },
   {
     "id": "agent.local-acp-native-toolbar",
