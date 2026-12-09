@@ -15,6 +15,9 @@
 	import AgentContextUsage from './AgentContextUsage.svelte';
 	import { COMPACT_CHAT_MESSAGE } from './contextUsageMeter';
 	import { runsCommand } from '../../slashMatch';
+	import { hasPaperVersions, paperBindingEvent, parsePaperBindingCommand } from '$lib/workspace/paperVersions';
+	import { workspaceRoot } from '$lib/workspace/workspaceStore';
+	import { fileMode } from '$lib/workspace/fileMode.svelte';
 	import { attachedKey } from '../../attach/attached';
 	import { EditorSelection } from '../../attach/editorSelection.svelte';
 	import { ImageAttachments } from '../../attach/imageAttachments.svelte';
@@ -54,9 +57,15 @@
 		if (injected) text = injected;
 	});
 	const images = new ImageAttachments(() => props.takesImages);
+	const canConnectPaper = $derived(hasPaperVersions() && !!workspaceRoot.current && !fileMode.current);
+	const commands = $derived<AgentCommand[]>(
+		canConnectPaper
+			? [{ name: '连接仓库', description: '打开论文仓库的受控连接流程', hint: '仓库地址（可选）' }, ...props.commands]
+			: props.commands
+	);
 	const slash = new SlashMenu(
 		() => text,
-		() => props.commands
+		() => commands
 	);
 	const menuId = $props.id();
 	const selected = new EditorSelection();
@@ -78,7 +87,9 @@
 
 	function send(): void {
 		if (props.working || empty) return;
-		props.onSend(text, allAttached, images.list);
+		const request = canConnectPaper ? parsePaperBindingCommand(text) : null;
+		if (request) window.dispatchEvent(new CustomEvent(paperBindingEvent, { detail: request }));
+		else props.onSend(text, allAttached, images.list);
 		text = '';
 		images.clear();
 		extras = [];
@@ -406,7 +417,7 @@
 			{#if props.usage}
 				<AgentContextUsage
 					usage={props.usage}
-					commands={props.commands}
+					{commands}
 					working={props.working}
 					agent={props.agent}
 					onCompact={() => props.onSend(COMPACT_CHAT_MESSAGE, [], [])}

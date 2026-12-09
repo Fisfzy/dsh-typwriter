@@ -8,6 +8,8 @@
 	import FileTree from '$lib/filetree/FileTree.svelte';
 	import GlobalSearch from '$lib/search/GlobalSearch.svelte';
 	import type { ReplaceSpec } from '$lib/search/replaceInFiles';
+	import { hasPaperVersions, type PaperBindingRequest } from '$lib/workspace/paperVersions';
+	import PaperVersionsPanel from './PaperVersionsPanel.svelte';
 	import SourceControlPanel from '$lib/workspace/scm/ui/SourceControlPanel.svelte';
 	import TableOfContents from './TableOfContents.svelte';
 	import SidebarIconButton from './SidebarIconButton.svelte';
@@ -51,6 +53,10 @@
 		guest: boolean;
 		view: 'explorer' | 'scm' | 'search';
 		scmBusy: boolean;
+		assistantPaperRequest: PaperBindingRequest | null;
+		onPaperRequestConsumed: () => void;
+		flushPaperEdits: () => Promise<boolean>;
+		openClonedPaper: (path: string) => void;
 		/** what the Contents pane under the tree lists */
 		toc: TocList;
 		tocFraction: number;
@@ -106,6 +112,10 @@
 		guest,
 		view = $bindable(),
 		scmBusy,
+		assistantPaperRequest,
+		onPaperRequestConsumed,
+		flushPaperEdits,
+		openClonedPaper,
 		toc,
 		tocFraction,
 		historyFraction,
@@ -215,7 +225,7 @@
 					{
 						key: 'scm',
 						icon: GitBranch,
-						label: m.wsview_source_control(),
+						label: hasPaperVersions() ? '论文版本' : m.wsview_source_control(),
 						active: view === 'scm',
 						// not build output: it starts unticked, and every compile would leave a badge that never clears
 						count: gitChanges.current.filter((c) => !isBuildArtifact(c.path)).length,
@@ -369,45 +379,58 @@
 			<!-- the panel owns its own scrolling: it is two regions with a splitter between them, each
 		     scrolling on its own, and an outer scroller here would fight both -->
 			<div class="min-h-0 flex-1">
-				<SourceControlPanel
-					root={workspaceRoot.current ?? ''}
-					isRepo={isGitRepo.current}
-					parentRepo={parentRepoToConfirm(workspaceRoot.current, gitRepoRoot.current)}
-					onUseParentRepo={() => void useParentRepoNow(workspaceRoot.current)}
-					gitMissing={gitMissing.current}
-					onRecheckGit={scmRecheckGit}
-					operation={gitOperation.current}
-					branch={gitBranch.current}
-					tracking={gitTracking.current}
-					ahead={gitAhead.current}
-					behind={gitBehind.current}
-					hasCommits={gitHasCommits.current}
-					detached={gitDetached.current}
-					changes={gitChanges.current}
-					history={gitHistory.current}
-					historyError={gitHistoryError.current}
-					historyHasMore={gitHistoryHasMore.current}
-					onShowMoreHistory={() => void showMoreGitHistory(workspaceRoot.current)}
-					busy={scmBusy}
-					onInit={scmInit}
-					onDiscard={scmDiscard}
-					onCommit={scmCommit}
-					onRestore={scmRestore}
-					onIgnoreArtifacts={scmIgnoreArtifacts}
-					onCompare={scmCompare}
-					onLoadChanges={scmChangesSince}
-					onOpenDiff={scmOpenDiff}
-					onRefresh={onRefreshGit}
-					onPublish={scmPublish}
-					onSync={scmSync}
-					onOpenConflict={scmOpenConflict}
-					onFinishCombine={scmFinishCombine}
-					onCancelCombine={scmCancelCombine}
-					{historyFraction}
-					bind:splitEl={scmSplitEl}
-					{onStartHistoryResize}
-					{onResizeHistoryByKey}
-				/>
+				{#if hasPaperVersions() && workspaceRoot.current}
+					{#key workspaceRoot.current}
+						<PaperVersionsPanel
+							root={workspaceRoot.current}
+							assistantRequest={assistantPaperRequest}
+							onRequestConsumed={onPaperRequestConsumed}
+							flush={flushPaperEdits}
+							onClone={openClonedPaper}
+							onChange={onRefreshTree}
+						/>
+					{/key}
+				{:else}
+					<SourceControlPanel
+						root={workspaceRoot.current ?? ''}
+						isRepo={isGitRepo.current}
+						parentRepo={parentRepoToConfirm(workspaceRoot.current, gitRepoRoot.current)}
+						onUseParentRepo={() => void useParentRepoNow(workspaceRoot.current)}
+						gitMissing={gitMissing.current}
+						onRecheckGit={scmRecheckGit}
+						operation={gitOperation.current}
+						branch={gitBranch.current}
+						tracking={gitTracking.current}
+						ahead={gitAhead.current}
+						behind={gitBehind.current}
+						hasCommits={gitHasCommits.current}
+						detached={gitDetached.current}
+						changes={gitChanges.current}
+						history={gitHistory.current}
+						historyError={gitHistoryError.current}
+						historyHasMore={gitHistoryHasMore.current}
+						onShowMoreHistory={() => void showMoreGitHistory(workspaceRoot.current)}
+						busy={scmBusy}
+						onInit={scmInit}
+						onDiscard={scmDiscard}
+						onCommit={scmCommit}
+						onRestore={scmRestore}
+						onIgnoreArtifacts={scmIgnoreArtifacts}
+						onCompare={scmCompare}
+						onLoadChanges={scmChangesSince}
+						onOpenDiff={scmOpenDiff}
+						onRefresh={onRefreshGit}
+						onPublish={scmPublish}
+						onSync={scmSync}
+						onOpenConflict={scmOpenConflict}
+						onFinishCombine={scmFinishCombine}
+						onCancelCombine={scmCancelCombine}
+						{historyFraction}
+						bind:splitEl={scmSplitEl}
+						{onStartHistoryResize}
+						{onResizeHistoryByKey}
+					/>
+				{/if}
 			</div>
 		{:else}
 			<div class="flex min-h-0 flex-1 flex-col" bind:this={splitEl}>

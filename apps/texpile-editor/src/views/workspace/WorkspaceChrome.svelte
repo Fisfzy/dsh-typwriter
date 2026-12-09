@@ -12,6 +12,7 @@
 	import LayoutControls from './titlebar/LayoutControls.svelte';
 	import { documentControls } from '$lib/preview/documentControls.svelte';
 	import WorkspaceSidebar from './WorkspaceSidebar.svelte';
+	import { hasPaperVersions, paperBindingEvent, type PaperBindingRequest } from '$lib/workspace/paperVersions';
 	import RightRail from './RightRail.svelte';
 	import ReviewPane from './ReviewPane.svelte';
 	import SnippetPatternsBar from './SnippetPatternsBar.svelte';
@@ -97,6 +98,20 @@
 
 	// the AGENT pane can run here: the bridge exists and AI is not turned off (same gate as LayoutControls)
 	const agentOn = $derived(!panelTabOff() && !!acpBridge());
+
+	let assistantPaperRequest = $state<PaperBindingRequest | null>(null);
+
+	function openAssistantPaperBinding(event: Event) {
+		if (!hasPaperVersions() || guest || fileMode.current || !workspaceRoot.current || !(event instanceof CustomEvent)) return;
+		layout.setSidebarOpen(true);
+		layout.sidebarView = 'scm';
+		assistantPaperRequest = event.detail;
+	}
+
+	$effect(() => {
+		window.addEventListener(paperBindingEvent, openAssistantPaperBinding);
+		return () => window.removeEventListener(paperBindingEvent, openAssistantPaperBinding);
+	});
 
 	// 一进工作区就后台预拉起 dsh：acp 冷启动实测 9-16s（冷盘 + Defender 扫描 + 插件装载），
 	// 等用户点开 AGENT 面板再起就是一段转圈；prewarm 幂等，面板真开时直接复用待命进程。
@@ -234,6 +249,10 @@
 			{guest}
 			bind:view={layout.sidebarView}
 			scmBusy={scm.busy}
+			{assistantPaperRequest}
+			onPaperRequestConsumed={() => (assistantPaperRequest = null)}
+			flushPaperEdits={actions.flushPaperEdits}
+			openClonedPaper={actions.openClonedPaper}
 			{toc}
 			tocFraction={layout.tocFraction}
 			historyFraction={layout.historyFraction}
