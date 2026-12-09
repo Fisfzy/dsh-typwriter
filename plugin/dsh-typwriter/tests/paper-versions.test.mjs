@@ -112,6 +112,31 @@ test('restore just the old abstract inside one Typst file without touching a man
   assert.equal(await readFile(disk, 'utf8'), newer);
 });
 
+test('binding preview reads Git but writes nothing until the author confirms the exact destination', async (t) => {
+  const { root, bare } = await setup(t);
+  const run = testRemote(bare);
+  const remotes = new PaperRemotes({ run });
+  const dispatch = createPaperVersions({ getActiveRoot: () => root });
+  assert.deepEqual(await dispatch('bind', root, { url: address, branch: 'main' }), { ok: false, code: 'binding-expired' });
+  const stale = await remotes.prepareBinding(root, address, 'main');
+  assert.equal(stale.empty, true);
+  assert.equal(await paper.repoRoot(root), false);
+  await identity(root);
+  await writeFile(join(root, 'main.typ'), 'Paper');
+  const { head } = await paper.savePaper(root, 'Local', ['main.typ']);
+  await run(root, ['push', address, `${head}:refs/heads/main`]);
+  await assert.rejects(remotes.bindReviewed(root, stale.token), { code: 'binding-changed' });
+  assert.equal((await paper.git(root, ['remote'])).trim(), '');
+  const review = await remotes.prepareBinding(root, address, '');
+  assert.deepEqual({ ...review, token: null }, { token: null, url: address, branch: 'main', empty: false, remoteHead: head });
+  assert.equal((await paper.git(root, ['remote'])).trim(), '');
+  const bound = await remotes.bindReviewed(root, review.token);
+  assert.equal(bound.state, 'synced');
+  assert.equal(bound.remoteHead, head);
+  assert.equal((await paper.git(root, ['remote', 'get-url', 'origin'])).trim(), address);
+  await assert.rejects(remotes.bindReviewed(root, review.token), { code: 'binding-expired' });
+});
+
 test('bound empty remote is readable, but a reviewed commit is only synced after a matching push', async (t) => {
   const { home, root, bare } = await setup(t);
   const remote = new PaperRemotes({ run: testRemote(bare), pickDirectory: () => home });

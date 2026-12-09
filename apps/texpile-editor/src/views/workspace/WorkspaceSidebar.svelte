@@ -8,7 +8,7 @@
 	import FileTree from '$lib/filetree/FileTree.svelte';
 	import GlobalSearch from '$lib/search/GlobalSearch.svelte';
 	import type { ReplaceSpec } from '$lib/search/replaceInFiles';
-	import { hasPaperVersions, type PaperBindingRequest } from '$lib/workspace/paperVersions';
+	import { hasPaperVersions } from '$lib/workspace/paperVersions';
 	import PaperVersionsPanel from './PaperVersionsPanel.svelte';
 	import SourceControlPanel from '$lib/workspace/scm/ui/SourceControlPanel.svelte';
 	import TableOfContents from './TableOfContents.svelte';
@@ -53,8 +53,6 @@
 		guest: boolean;
 		view: 'explorer' | 'scm' | 'search';
 		scmBusy: boolean;
-		assistantPaperRequest: PaperBindingRequest | null;
-		onPaperRequestConsumed: () => void;
 		flushPaperEdits: () => Promise<boolean>;
 		openClonedPaper: (path: string) => void;
 		/** what the Contents pane under the tree lists */
@@ -112,8 +110,6 @@
 		guest,
 		view = $bindable(),
 		scmBusy,
-		assistantPaperRequest,
-		onPaperRequestConsumed,
 		flushPaperEdits,
 		openClonedPaper,
 		toc,
@@ -381,14 +377,7 @@
 			<div class="min-h-0 flex-1">
 				{#if hasPaperVersions() && workspaceRoot.current}
 					{#key workspaceRoot.current}
-						<PaperVersionsPanel
-							root={workspaceRoot.current}
-							assistantRequest={assistantPaperRequest}
-							onRequestConsumed={onPaperRequestConsumed}
-							flush={flushPaperEdits}
-							onClone={openClonedPaper}
-							onChange={onRefreshTree}
-						/>
+						<PaperVersionsPanel root={workspaceRoot.current} flush={flushPaperEdits} onClone={openClonedPaper} onChange={onRefreshTree} />
 					{/key}
 				{:else}
 					<SourceControlPanel

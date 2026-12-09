@@ -12,7 +12,8 @@
 	import LayoutControls from './titlebar/LayoutControls.svelte';
 	import { documentControls } from '$lib/preview/documentControls.svelte';
 	import WorkspaceSidebar from './WorkspaceSidebar.svelte';
-	import { hasPaperVersions, paperBindingEvent, type PaperBindingRequest } from '$lib/workspace/paperVersions';
+	import { hasPaperVersions, paperBindingEvent } from '$lib/workspace/paperVersions';
+	import { paperAssistant } from '$lib/workspace/paperAssistant.svelte';
 	import RightRail from './RightRail.svelte';
 	import ReviewPane from './ReviewPane.svelte';
 	import SnippetPatternsBar from './SnippetPatternsBar.svelte';
@@ -99,13 +100,10 @@
 	// the AGENT pane can run here: the bridge exists and AI is not turned off (same gate as LayoutControls)
 	const agentOn = $derived(!panelTabOff() && !!acpBridge());
 
-	let assistantPaperRequest = $state<PaperBindingRequest | null>(null);
-
 	function openAssistantPaperBinding(event: Event) {
 		if (!hasPaperVersions() || guest || fileMode.current || !workspaceRoot.current || !(event instanceof CustomEvent)) return;
-		layout.setSidebarOpen(true);
-		layout.sidebarView = 'scm';
-		assistantPaperRequest = event.detail;
+		paperAssistant.task = { root: workspaceRoot.current, request: event.detail };
+		layout.setAgentPane(true);
 	}
 
 	$effect(() => {
@@ -249,8 +247,6 @@
 			{guest}
 			bind:view={layout.sidebarView}
 			scmBusy={scm.busy}
-			{assistantPaperRequest}
-			onPaperRequestConsumed={() => (assistantPaperRequest = null)}
 			flushPaperEdits={actions.flushPaperEdits}
 			openClonedPaper={actions.openClonedPaper}
 			{toc}

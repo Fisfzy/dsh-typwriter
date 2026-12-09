@@ -3,10 +3,14 @@
 	import { untrack } from 'svelte';
 	import Modal from '$lib/modals/Modal.svelte';
 	import ModalActions from '$lib/modals/ModalActions.svelte';
+	import PaperBindReview from '$lib/workspace/PaperBindReview.svelte';
+	import { panelTabOff } from '$lib/ai/agentPanel/agentOffer.svelte';
 	import {
+		paperBindingChanged,
+		paperBindingEvent,
 		paperError,
 		paperVersions,
-		type PaperBindingRequest,
+		type BoundPaper,
 		type PaperRemote,
 		type PaperUpload,
 		type PaperVisibility
@@ -16,16 +20,12 @@
 		root,
 		branch,
 		head,
-		assistantRequest,
-		onRequestConsumed,
 		onClone,
 		onBound
 	}: {
 		root: string;
 		branch: string | null;
 		head: string | null;
-		assistantRequest: PaperBindingRequest | null;
-		onRequestConsumed: () => void;
 		onClone: (path: string) => void;
 		onBound: () => void;
 	} = $props();
@@ -37,7 +37,6 @@
 	let error = $state('');
 	let dialogError = $state('');
 	let mode = $state<Mode | null>(null);
-	let assistant = $state(false);
 	let url = $state('');
 	let name = $state('');
 	let targetBranch = $state('');
@@ -49,7 +48,7 @@
 
 	const visibilityLabel = { PRIVATE: '私有', INTERNAL: '组织内部', PUBLIC: '公开', UNKNOWN: '写作台无法核实' };
 	const labels = { unbound: '尚未选择远程仓库', empty: '已连接 · 空仓库', connected: '已连接 · 版本未同步', synced: '本地最新版本已同步' };
-	const formLabel = { bind: '绑定并验证', clone: '选择位置并克隆', create: '创建私有库并验证' };
+	const formLabel = { clone: '选择位置并克隆', create: '创建私有库并验证' };
 	const frame = 'border-surface-200-800 shrink-0 space-y-1.5 border-t px-3 py-2.5';
 	const secondary = 'btn btn-xs preset-outlined-surface-200-800 hover:preset-tonal';
 
@@ -75,26 +74,40 @@
 	});
 
 	$effect(() => {
-		if (assistantRequest && !checking && !busy && !plan) {
-			untrack(() => {
-				start(true, assistantRequest ?? undefined);
-				onRequestConsumed();
-			});
+		function refresh(event: Event) {
+			if (event instanceof CustomEvent && event.detail === root) {
+				onBound();
+				void check();
+			}
 		}
+		window.addEventListener(paperBindingChanged, refresh);
+		return () => window.removeEventListener(paperBindingChanged, refresh);
 	});
 
-	function start(withAssistant = false, request?: PaperBindingRequest) {
+	function start() {
 		if (busy || plan) return;
-		assistant = withAssistant;
 		mode = 'bind';
-		url = request?.url ?? '';
+		url = '';
 		name = '';
 		targetBranch = branch ?? 'main';
-		dialogError = request?.rejectedAddress ? '未采用这条地址。请填写不含密码或令牌的 HTTPS 或 SSH 仓库地址。' : '';
+		dialogError = '';
+	}
+
+	function startAssistant() {
+		window.dispatchEvent(new CustomEvent(paperBindingEvent, { detail: { url: '' } }));
+	}
+
+	function finishBinding(result: BoundPaper) {
+		++checkGeneration;
+		checking = false;
+		remote = result;
+		error = '';
+		mode = null;
+		onBound();
 	}
 
 	async function apply() {
-		if (busy || !mode) return;
+		if (busy || !mode || mode === 'bind') return;
 		const action = mode;
 		busy = true;
 		dialogError = '';
@@ -105,15 +118,7 @@
 				onClone(result.root);
 				return;
 			}
-			++checkGeneration;
-			checking = false;
-			remote =
-				action === 'create'
-					? await paperVersions('create', root, { name, branch: targetBranch })
-					: await paperVersions('bind', root, { url, branch: targetBranch });
-			error = '';
-			mode = null;
-			onBound();
+			finishBinding(await paperVersions('create', root, { name, branch: targetBranch }));
 		} catch (e) {
 			dialogError = paperError(e);
 		} finally {
@@ -183,56 +188,55 @@
 			<button class={secondary} type="button" disabled={busy || checking} onclick={prepare}>核对并上传</button>
 		{/if}
 	</div>
-	<button class="text-link text-xs hover:underline" type="button" disabled={busy} onclick={() => start(true)}>让助手帮我连接</button>
+	{#if !panelTabOff()}
+		<button class="text-link text-xs hover:underline" type="button" disabled={busy} onclick={startAssistant}>让助手帮我连接</button>
+	{/if}
 </section>
 
 {#if mode}
-	<Modal title={assistant ? '助手协助连接 Git 仓库' : '连接 Git 仓库'} icon={Cloud} dismissable={!busy} onClose={() => (mode = null)}>
-		{#if assistant}
-			<p class="text-muted mb-3 text-sm">
-				若远端已有稿件，建议克隆到新目录。若只是备份本机稿，绑定空库或创建私有库。助手不会获取凭据，也不会替你确认上传。
-			</p>
-		{/if}
-		<form
-			class="space-y-3"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void apply();
-			}}
-		>
-			<label class="block text-sm">
-				<span>连接方式</span>
-				<select
-					class="select mt-1"
-					bind:value={mode}
-					disabled={busy}
-					onchange={() => {
-						name = '';
-						dialogError = '';
-					}}
-				>
-					<option value="bind">将当前稿绑定到已有远程</option>
-					<option value="clone">克隆已有远程到新目录</option>
-					{#if !remote || remote.state === 'unbound'}<option value="create">为当前稿创建 GitHub 私有库</option>{/if}
-				</select>
-			</label>
-			{#if mode !== 'create'}
-				<label class="block text-sm">
-					<span>仓库地址（HTTPS 或 SSH）</span>
-					<input
-						class="input mt-1"
-						placeholder="https://github.com/owner/paper.git"
-						type="text"
-						maxlength="500"
-						autocomplete="off"
-						spellcheck="false"
-						bind:value={url}
-						required
-						disabled={busy}
-					/>
-				</label>
-			{/if}
-			{#if mode === 'clone' || mode === 'create'}
+	<Modal title="连接 Git 仓库" icon={Cloud} dismissable={!busy} onClose={() => (mode = null)}>
+		<label class="mb-3 block text-sm">
+			<span>连接方式</span>
+			<select
+				class="select mt-1"
+				bind:value={mode}
+				disabled={busy}
+				onchange={() => {
+					name = '';
+					dialogError = '';
+				}}
+			>
+				<option value="bind">将当前稿绑定到已有远程</option>
+				<option value="clone">克隆已有远程到新目录</option>
+				{#if !remote || remote.state === 'unbound'}<option value="create">为当前稿创建 GitHub 私有库</option>{/if}
+			</select>
+		</label>
+		{#if mode === 'bind'}
+			<PaperBindReview {root} branch={branch ?? ''} bind:busy onBound={finishBinding} />
+		{:else}
+			<form
+				class="space-y-3"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void apply();
+				}}
+			>
+				{#if mode !== 'create'}
+					<label class="block text-sm">
+						<span>仓库地址（HTTPS 或 SSH）</span>
+						<input
+							class="input mt-1"
+							placeholder="https://github.com/owner/paper.git"
+							type="text"
+							maxlength="500"
+							autocomplete="off"
+							spellcheck="false"
+							bind:value={url}
+							required
+							disabled={busy}
+						/>
+					</label>
+				{/if}
 				<label class="block text-sm">
 					<span>{mode === 'clone' ? '新文件夹名称' : 'GitHub 所有者 / 仓库名称'}</span>
 					<input
@@ -246,35 +250,39 @@
 						disabled={busy}
 					/>
 				</label>
-			{/if}
-			{#if mode !== 'clone'}
-				<label class="block text-sm">
-					<span>目标分支</span>
-					<input class="input mt-1" type="text" autocomplete="off" spellcheck="false" bind:value={targetBranch} required disabled={busy} />
-				</label>
-			{/if}
-			<p class="text-muted text-xs">
-				{mode === 'clone'
-					? '只克隆到新目录，不覆盖当前稿。'
-					: mode === 'create'
-						? '需先在系统 GitHub CLI 登录。仅创建私有库，不上传稿件。'
-						: '只验证并记录远程，不上传或合并稿件。'}
-				凭据由系统 Git 或 SSH 提供，请勿填入地址或聊天。
-			</p>
-			{#if dialogError}<p class="text-warning-ink text-sm" role="alert">{dialogError}</p>{/if}
-			<ModalActions
-				buttons={[
-					{ label: '取消', role: 'cancel', disabled: busy, onclick: () => (mode = null) },
-					{
-						label: formLabel[mode],
-						role: 'primary',
-						busy,
-						disabled: (mode !== 'create' && !url.trim()) || (mode !== 'bind' && !name.trim()) || (mode !== 'clone' && !targetBranch.trim()),
-						onclick: apply
-					}
-				]}
-			/>
-		</form>
+				{#if mode !== 'clone'}
+					<label class="block text-sm">
+						<span>目标分支</span>
+						<input
+							class="input mt-1"
+							type="text"
+							autocomplete="off"
+							spellcheck="false"
+							bind:value={targetBranch}
+							required
+							disabled={busy}
+						/>
+					</label>
+				{/if}
+				<p class="text-muted text-xs">
+					{mode === 'clone' ? '只克隆到新目录，不覆盖当前稿。' : '需先在系统 GitHub CLI 登录。仅创建私有库，不上传稿件。'}
+					凭据由系统 Git 或 SSH 提供，请勿填入地址或聊天。
+				</p>
+				{#if dialogError}<p class="text-warning-ink text-sm" role="alert">{dialogError}</p>{/if}
+				<ModalActions
+					buttons={[
+						{ label: '取消', role: 'cancel', disabled: busy, onclick: () => (mode = null) },
+						{
+							label: formLabel[mode],
+							role: 'primary',
+							busy,
+							disabled: (mode === 'clone' && !url.trim()) || !name.trim() || (mode === 'create' && !targetBranch.trim()),
+							onclick: apply
+						}
+					]}
+				/>
+			</form>
+		{/if}
 	</Modal>
 {/if}
 

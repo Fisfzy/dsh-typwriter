@@ -13,7 +13,7 @@ export function createPaperPrompt(getCommands: () => AgentCommand[]) {
 		get commands(): AgentCommand[] {
 			const commands = getCommands();
 			if (!canConnectPaper()) return commands;
-			return [{ name: '连接仓库', description: '打开论文仓库的受控连接流程', hint: '仓库地址（可选）' }, ...commands];
+			return [{ name: '连接仓库', description: '只读探测 Git，确认后绑定论文仓库', hint: '仓库地址（可选）' }, ...commands];
 		},
 		slash(text: () => string): SlashMenu {
 			return new SlashMenu(text, () => this.commands);

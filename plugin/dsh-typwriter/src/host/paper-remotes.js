@@ -61,6 +61,7 @@ function cloneName(name) {
 
 export class PaperRemotes {
   #plans = new Map();
+  #bindings = new Map();
 
   constructor({ run = git, github = runGh, pickDirectory } = {}) {
     this.run = run;
@@ -150,7 +151,10 @@ export class PaperRemotes {
   async inspect(root) {
     const target = await this.#target(root);
     if (!target) return { state: 'unbound' };
-    const { empty, commit } = await this.#probe(root, target.url, target.targetBranch);
+    return this.#connected(target, await this.#probe(root, target.url, target.targetBranch));
+  }
+
+  #connected(target, { empty, commit }) {
     return {
       ...target,
       remoteHead: commit,
@@ -159,11 +163,33 @@ export class PaperRemotes {
   }
 
   async bind(root, input, desiredBranch) {
+    const plan = await this.prepareBinding(root, input, desiredBranch);
+    return this.bindReviewed(root, plan.token);
+  }
+
+  async prepareBinding(root, input, desiredBranch) {
     const hasRepo = await repoRoot(root);
-    // Reaching Git successfully with no refs is a verified empty repository, not a failed bind.
     const url = await this.#verifyUrl(root, input);
     const branch = await this.#assertBranch(root, desiredBranch || (hasRepo && (await branchState(root)).branch) || 'main');
-    await this.#probe(root, url, branch);
+    const { empty, commit } = await this.#probe(root, url, branch);
+    const token = randomUUID();
+    const now = Date.now();
+    for (const [key, plan] of this.#bindings) {
+      if (plan.expires < now || this.#bindings.size > 20) this.#bindings.delete(key);
+    }
+    this.#bindings.set(token, { root, url, branch, empty, commit, expires: now + 5 * 60_000 });
+    return { token, url, branch, empty, remoteHead: commit };
+  }
+
+  async bindReviewed(root, token) {
+    const plan = this.#bindings.get(token);
+    if (!plan || plan.root !== root) fail('binding-expired');
+    this.#bindings.delete(token);
+    if (plan.expires < Date.now()) fail('binding-expired');
+    const { url, branch } = plan;
+    await this.#verifyUrl(root, url);
+    const { empty, commit } = await this.#probe(root, url, branch);
+    if (empty !== plan.empty || commit !== plan.commit) fail('binding-changed');
     await initRepo(root);
     const names = await this.#remoteNames(root);
     let name;
@@ -179,7 +205,9 @@ export class PaperRemotes {
       await this.run(root, ['remote', 'add', '--', name, url]);
     }
     await this.run(root, ['config', '--local', BINDING, JSON.stringify({ remote: name, branch })]);
-    return this.inspect(root);
+    const target = await this.#target(root);
+    if (target?.url !== url || target.targetBranch !== branch) fail('bad-binding');
+    return this.#connected(target, { empty, commit });
   }
 
   async #githubInfo(root, slug) {

@@ -2,21 +2,17 @@
 	import { GitBranch, History, RefreshCw } from '@lucide/svelte';
 	import Modal from '$lib/modals/Modal.svelte';
 	import ModalActions from '$lib/modals/ModalActions.svelte';
-	import { paperError, paperVersions, type PaperBindingRequest, type PaperStatus, type PaperVersion } from '$lib/workspace/paperVersions';
+	import { paperError, paperVersions, type PaperStatus, type PaperVersion } from '$lib/workspace/paperVersions';
 	import PaperRemotePanel from './PaperRemotePanel.svelte';
 	import PaperExcerptModal from './PaperExcerptModal.svelte';
 
 	let {
 		root,
-		assistantRequest,
-		onRequestConsumed,
 		flush,
 		onClone,
 		onChange
 	}: {
 		root: string;
-		assistantRequest: PaperBindingRequest | null;
-		onRequestConsumed: () => void;
 		flush: () => Promise<boolean>;
 		onClone: (path: string) => void;
 		onChange: () => void;
@@ -251,8 +247,6 @@
 		{root}
 		branch={status?.branch ?? null}
 		head={status?.head ?? null}
-		{assistantRequest}
-		{onRequestConsumed}
 		{onClone}
 		onBound={() => work(() => readStatus(false))}
 	/>

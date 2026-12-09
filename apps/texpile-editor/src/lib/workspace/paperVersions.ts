@@ -15,6 +15,8 @@ export type PaperVisibility = 'PRIVATE' | 'INTERNAL' | 'PUBLIC' | 'UNKNOWN';
 export type PaperUpload = { token: string; url: string; branch: string; commit: string; visibility: PaperVisibility; files: string[] };
 export type PaperTextRange = [number, number];
 export type PaperExcerpts = { historical: string; current: string; revision: string };
+export type PaperBindingReview = { token: string; url: string; branch: string; empty: boolean; remoteHead: string | null };
+export type BoundPaper = Exclude<PaperRemote, { state: 'unbound' }>;
 
 type PaperOperations = {
 	status: [undefined, PaperStatus];
@@ -26,8 +28,9 @@ type PaperOperations = {
 	restoreExcerpt: [{ hash: string; path: string; revision: string; oldRange: PaperTextRange; currentRange: PaperTextRange }, string];
 	undo: [{ id: string }, undefined];
 	inspect: [undefined, PaperRemote];
-	bind: [{ url: string; branch: string }, PaperRemote];
-	create: [{ name: string; branch: string }, PaperRemote];
+	prepareBinding: [{ url: string; branch: string }, PaperBindingReview];
+	bind: [{ token: string }, BoundPaper];
+	create: [{ name: string; branch: string }, BoundPaper];
 	clone: [{ url: string; name: string }, { root: string; remote: PaperRemote | null }];
 	prepareUpload: [undefined, PaperUpload];
 	upload: [{ token: string; visibility: Exclude<PaperVisibility, 'UNKNOWN'> }, PaperRemote];
@@ -54,6 +57,8 @@ export async function paperVersions<K extends keyof PaperOperations>(
 }
 
 const errors: Record<string, string> = {
+	'binding-expired': '绑定确认已过期，请重新探测远端。',
+	'binding-changed': '远端在探测后已变化，未绑定。请重新读取。',
 	'no-git': '找不到 Git。请安装 Git 并重启 DSH。',
 	'wrong-project': '当前论文文件夹已切换，请重新操作。',
 	'parent-repo': '当前文件夹在另一个 Git 仓库内。请打开仓库根目录，写作台不会更改父仓库。',
@@ -112,6 +117,7 @@ export function paperError(error: unknown): string {
 }
 
 export const paperBindingEvent = 'typwriter:paper-binding';
+export const paperBindingChanged = 'typwriter:paper-binding-changed';
 export type PaperBindingRequest = { url: string; rejectedAddress?: boolean };
 
 export function parsePaperBindingCommand(text: string): PaperBindingRequest | null {

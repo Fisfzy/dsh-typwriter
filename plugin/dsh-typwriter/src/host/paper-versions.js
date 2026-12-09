@@ -14,13 +14,14 @@ export function createPaperVersions({ getActiveRoot, pickDirectory }) {
     restoreExcerpt: (root, { hash, path, revision, oldRange, currentRange }) => paper.restoreExcerpt(root, hash, path, revision, oldRange, currentRange),
     undo: (root, { id }) => paper.undoRestore(root, id),
     inspect: (root) => remotes.inspect(root),
-    bind: (root, { url, branch }) => remotes.bind(root, url, branch),
+    prepareBinding: (root, { url, branch }) => remotes.prepareBinding(root, url, branch),
+    bind: (root, { token }) => remotes.bindReviewed(root, token),
     create: (root, { name, branch }) => remotes.createPrivate(root, name, branch),
     clone: (root, { url, name }) => remotes.clone(root, url, name),
     prepareUpload: (root) => remotes.prepareUpload(root),
     upload: (root, { token, visibility }) => remotes.upload(root, token, visibility)
   };
-  const readonly = new Set(['status', 'files', 'compare', 'readExcerpts', 'inspect']);
+  const readonly = new Set(['status', 'files', 'compare', 'readExcerpts', 'inspect', 'prepareBinding']);
 
   return async function handle(action, root, input = {}) {
     if (!Object.hasOwn(operations, action)) return { ok: false, code: 'unsupported' };
