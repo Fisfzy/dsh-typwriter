@@ -8,6 +8,7 @@
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import AgentImagePill from '../AgentImagePill.svelte';
 	import { configOptionButton, configOptionMenu } from './configOptionMenu';
+	import { reasoningEffortLabel, reasoningEffortOptions, type CatalogEffort } from './reasoningEffortOptions';
 	import { SlashMenu } from './slashMenu.svelte';
 	import AgentCommandMenu from './AgentCommandMenu.svelte';
 	import AgentAddMenu from './AgentAddMenu.svelte';
@@ -117,15 +118,15 @@
 	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
 	//   一致），切换走 session/selectModel 作用于当前会话，立即生效
 	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
-	type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: string[] | null };
-	type ModelSel = { provider: string | null; model: string | null; reasoningEffort: string | null };
+	type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: CatalogEffort[] | null };
+	type ModelSel = { provider: string | null; model: string | null; reasoningEffort?: string | null };
 	type NativeSessionApi = {
 		modelCatalog?: () => Promise<{
 			default: ModelSel;
 			groups?: Array<{
 				id: string;
 				name?: string;
-				models?: Array<{ id: string; name?: string; reasoning?: { efforts?: string[]; defaultEffort?: string } }>;
+				models?: Array<{ id: string; name?: string; reasoning?: { efforts?: CatalogEffort[] } }>;
 			}>;
 		}>;
 		selectModel?: (sessionId: string, sel: Partial<ModelSel>) => Promise<{ selected: ModelSel }>;
@@ -190,11 +191,10 @@
 		}
 	}
 	// 当前模型的可选思考强度：原生目录按模型声明（无则隐藏强度菜单），ACP 回落用全局四档
-	const EFFORT_LABELS: Record<string, string> = { minimal: '极简', low: '低', medium: '中', high: '高' };
 	const currentEfforts = $derived.by(() => {
 		const cur = modelData?.current;
 		const m = modelData?.models.find((x) => x.provider === cur?.provider && x.id === cur?.model);
-		return m?.efforts ?? modelData?.efforts ?? [];
+		return reasoningEffortOptions(m?.efforts ?? modelData?.efforts ?? []);
 	});
 
 	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限）----
@@ -241,7 +241,7 @@
 				label: '思考强度',
 				options: [
 					{ value: '', label: '默认（跟随模型）', checked: cur === null },
-					...currentEfforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] ?? e, checked: cur === e }))
+					...currentEfforts.map((option) => ({ ...option, checked: cur === option.value }))
 				]
 			}
 		];
@@ -249,7 +249,7 @@
 	const currentModelLabel = $derived(modelData?.current.model ?? '模型');
 	const currentEffortLabel = $derived.by(() => {
 		const e = modelData?.current.reasoningEffort;
-		return e ? `思考 ${EFFORT_LABELS[e] ?? e}` : '思考 默认';
+		return e ? `思考 ${currentEfforts.find((option) => option.value === e)?.label ?? reasoningEffortLabel(e)}` : '思考 默认';
 	});
 
 	// while the / menu is open the arrows, Enter, Tab and Escape are its; Enter only completes, a second one sends
@@ -370,10 +370,14 @@
 					<MenuDropdown
 						groups={effortGroups}
 						placement="bottom-start"
-						onSelect={(v) => void applyModel({ reasoningEffort: v === '' ? null : String(v) })}
+						onSelect={(value) => void applyModel({ reasoningEffort: value || null })}
 					>
 						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, currentEffortLabel, '思考强度（新对话生效）')}
+							{@render settingTrigger(
+								attrs,
+								currentEffortLabel,
+								nativeSession?.selectModel ? '思考强度（当前对话生效）' : '思考强度（新对话生效）'
+							)}
 						{/snippet}
 					</MenuDropdown>
 					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
