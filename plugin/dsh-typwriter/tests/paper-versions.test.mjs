@@ -227,6 +227,42 @@ test('upload refuses a remote change after the last read, even if the push would
   assert.equal((await remote.inspect(root)).remoteHead, first);
 });
 
+test('a server rejection does not invalidate read access or permit a retry with the same approval', async (t) => {
+  const { root, bare } = await setup(t);
+  const transport = testRemote(bare);
+  let pushAttempts = 0;
+  let readable = true;
+  const remote = new PaperRemotes({
+    run: async (dir, args, options) => {
+      if (args[0] === 'push') pushAttempts++;
+      if (!readable && args[0] === 'ls-remote' && args.includes('--symref')) throw new Error('fixture offline');
+      return transport(dir, args, options);
+    }
+  });
+  await remote.bind(root, address, 'main');
+  await identity(root);
+  await writeFile(join(root, 'main.typ'), 'shared');
+  const { head } = await paper.savePaper(root, 'First', ['main.typ']);
+  await transport(root, ['push', address, `${head}:refs/heads/main`]);
+  assert.equal((await remote.inspect(root)).state, 'synced');
+
+  await writeFile(join(root, 'main.typ'), 'new local version');
+  await paper.savePaper(root, 'Second', ['main.typ']);
+  await writeFile(join(bare, 'hooks', 'pre-receive'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const plan = await remote.prepareUpload(root);
+  await assert.rejects(remote.upload(root, plan.token, 'PRIVATE'), { code: 'remote-rejected' });
+  await assert.rejects(remote.upload(root, plan.token, 'PRIVATE'), { code: 'upload-expired' });
+  const status = await remote.inspect(root);
+  assert.equal(status.state, 'connected');
+  assert.equal(status.url, address);
+  assert.equal(status.targetBranch, 'main');
+  assert.equal(status.remoteHead, head);
+
+  readable = false;
+  await assert.rejects(remote.inspect(root), { code: 'remote-unreadable' });
+  assert.equal(pushAttempts, 1);
+});
+
 test('rejects credential-bearing and unsupported URLs, arbitrary roots, and parent repositories', async (t) => {
   const { home, root } = await setup(t);
   for (const value of ['https://token@example.test/repo', 'https://example.test/repo?key=abc', 'file:///etc', 'ext::cmd',

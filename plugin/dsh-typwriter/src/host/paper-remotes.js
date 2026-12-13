@@ -30,15 +30,20 @@ export function remoteAddress(input) {
   return u.href;
 }
 
-function netFailure(error) {
+function netFailure(error, authCode = 'remote-auth', fallback = 'remote-unreadable') {
   if (error instanceof PaperGitError) throw error;
   const message = error.stderr || '';
-  if (/non-fast-forward|fetch first|stale info|\[rejected\]/i.test(message)) fail('remote-changed');
-  if (/GH006|GH009|GH013|protected branch|secret scanning/i.test(message)) fail('remote-rejected');
   if (/could not read (?:username|password)|permission denied|authentication|access denied|returned error: 40[13]|repository not found|host key verification failed/i.test(message)) {
-    fail('remote-auth');
+    fail(authCode);
   }
-  fail('remote-unreadable');
+  fail(fallback);
+}
+
+function pushFailure(error) {
+  const status = (error.stdout || '').split(/\r?\n/).find((line) => line.startsWith('!\t'))?.split('\t')[2];
+  if (status?.startsWith('[rejected]')) fail('remote-changed');
+  if (status?.startsWith('[remote rejected]')) fail('remote-rejected');
+  netFailure(error, 'upload-auth', 'upload-failed');
 }
 
 async function runGh(root, args) {
@@ -325,14 +330,15 @@ export class PaperRemotes {
     try {
       // The reviewed remote must still be at the exact expected commit when receive-pack updates it.
       // Ancestry was checked above, so the lease cannot authorize a non-fast-forward update.
-      await this.run(root, ['push', '--no-follow-tags', '--recurse-submodules=no',
+      await this.run(root, ['push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no',
         `--force-with-lease=${TARGET_REF}${target.targetBranch}:${target.remoteHead ?? ''}`, '--', target.url,
         `${target.head}:${TARGET_REF}${target.targetBranch}`], { timeout: 90_000 });
     } catch (error) {
-      netFailure(error);
+      pushFailure(error);
     }
-    const checked = await this.inspect(root);
-    if (checked.state !== 'synced' || checked.remoteHead !== target.head) fail('upload-unverified');
+    const checked = await this.inspect(root).catch(() => null);
+    if (checked?.state !== 'synced' || checked.url !== target.url || checked.targetBranch !== target.targetBranch
+      || checked.remoteHead !== target.head) fail('upload-unverified');
     return checked;
   }
 }

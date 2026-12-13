@@ -35,6 +35,8 @@
 	let checking = $state(false);
 	let busy = $state(false);
 	let error = $state('');
+	let readError = $state('');
+	let uploadError = $state<(Pick<PaperUpload, 'url' | 'branch' | 'commit'> & { text: string }) | null>(null);
 	let dialogError = $state('');
 	let mode = $state<Mode | null>(null);
 	let url = $state('');
@@ -47,21 +49,37 @@
 	let previousHead: string | null | undefined;
 
 	const visibilityLabel = { PRIVATE: '私有', INTERNAL: '组织内部', PUBLIC: '公开', UNKNOWN: '写作台无法核实' };
-	const labels = { unbound: '尚未选择远程仓库', empty: '已连接 · 空仓库', connected: '已连接 · 版本未同步', synced: '本地最新版本已同步' };
+	const binding = $derived(remote && remote.state !== 'unbound' ? remote : null);
+	const readable = $derived(!checking && !readError && !!binding);
+	const synced = $derived(readable && binding?.state === 'synced' && binding.remoteHead === head);
+	const connectionLabel = $derived.by(() => {
+		if (checking) return '正在实际读取远端…';
+		if (!readable) return remote?.state === 'unbound' && !readError ? '尚未选择远程仓库' : '连接未验证';
+		return binding?.state === 'empty' ? '已连接 · 空仓库' : '已连接 · 远端可读';
+	});
 	const formLabel = { clone: '选择位置并克隆', create: '创建私有库并验证' };
 	const frame = 'border-surface-200-800 shrink-0 space-y-1.5 border-t px-3 py-2.5';
 	const secondary = 'btn btn-xs preset-outlined-surface-200-800 hover:preset-tonal';
 
 	async function check() {
 		const generation = ++checkGeneration;
-		error = '';
+		readError = '';
 		checking = true;
-		remote = null;
 		try {
 			const result = await paperVersions('inspect', root, undefined);
-			if (generation === checkGeneration) remote = result;
+			if (generation !== checkGeneration) return;
+			remote = result;
+			if (
+				uploadError &&
+				result.state !== 'unbound' &&
+				result.url === uploadError.url &&
+				result.targetBranch === uploadError.branch &&
+				result.remoteHead === uploadError.commit
+			) {
+				uploadError = null;
+			}
 		} catch (e) {
-			if (generation === checkGeneration) error = paperError(e);
+			if (generation === checkGeneration) readError = paperError(e);
 		} finally {
 			if (generation === checkGeneration) checking = false;
 		}
@@ -102,6 +120,8 @@
 		checking = false;
 		remote = result;
 		error = '';
+		readError = '';
+		uploadError = null;
 		mode = null;
 		onBound();
 	}
@@ -127,9 +147,10 @@
 	}
 
 	async function prepare() {
-		if (busy || checking) return;
+		if (busy || !readable || synced) return;
 		busy = true;
 		error = '';
+		uploadError = null;
 		try {
 			plan = await paperVersions('prepareUpload', root, undefined);
 			reviewed = false;
@@ -144,15 +165,20 @@
 
 	async function upload() {
 		if (!plan || busy || !reviewed || !declared) return;
+		const { token, url, branch, commit } = plan;
 		busy = true;
 		dialogError = '';
 		try {
-			remote = await paperVersions('upload', root, { token: plan.token, visibility: declared });
+			const result = await paperVersions('upload', root, { token, visibility: declared });
+			++checkGeneration;
+			checking = false;
+			readError = '';
+			remote = result;
 			plan = null;
 		} catch (e) {
 			plan = null;
-			remote = null;
-			error = paperError(e);
+			uploadError = { url, branch, commit, text: paperError(e) };
+			await check();
 		} finally {
 			busy = false;
 		}
@@ -174,18 +200,27 @@
 			<RefreshCw class="size-3.5" />
 		</button>
 	</div>
-	<p class="text-muted text-xs" role="status">{checking ? '正在实际读取远端…' : remote ? labels[remote.state] : '连接未验证'}</p>
-	{#if remote && remote.state !== 'unbound'}
-		<p class="text-muted truncate text-xs" title={remote.url}>{remote.url}</p>
-		<p class="text-muted truncate text-xs" title={remote.targetBranch}>
-			{remote.targetBranch}{remote.remoteHead ? ` · 远端 ${remote.remoteHead.slice(0, 7)}` : ' · 远端无此分支版本'}
+	<div class="text-muted space-y-1 text-xs" role="status">
+		<p>{connectionLabel}</p>
+		{#if binding && head}
+			<p>当前版本：{readable ? (synced ? '已同步' : '未同步') : '同步状态待验证'}</p>
+		{/if}
+	</div>
+	{#if binding}
+		<p class="text-muted truncate text-xs" title={binding.url}>{binding.url}</p>
+		<p class="text-muted truncate text-xs" title={binding.targetBranch}>
+			{binding.targetBranch}{readable ? (binding.remoteHead ? ` · 远端 ${binding.remoteHead.slice(0, 7)}` : ' · 远端无此分支版本') : ''}
 		</p>
 	{/if}
+	{#if readError && readError !== error && readError !== uploadError?.text}
+		<p class="text-warning-ink text-xs break-words" role="alert">{readError}</p>
+	{/if}
 	{#if error}<p class="text-warning-ink text-xs break-words" role="alert">{error}</p>{/if}
+	{#if uploadError}<p class="text-warning-ink text-xs break-words" role="alert">{uploadError.text}</p>{/if}
 	<div class="flex flex-wrap gap-1.5">
 		<button class={secondary} type="button" disabled={busy} onclick={() => start()}>绑定仓库</button>
-		{#if head && remote && (remote.state === 'connected' || remote.state === 'empty')}
-			<button class={secondary} type="button" disabled={busy || checking} onclick={prepare}>核对并上传</button>
+		{#if head && readable && !synced}
+			<button class={secondary} type="button" disabled={busy} onclick={prepare}>核对并上传</button>
 		{/if}
 	</div>
 	{#if !panelTabOff()}
