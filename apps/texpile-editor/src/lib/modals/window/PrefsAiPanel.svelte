@@ -10,9 +10,11 @@
 	import AgentModelChoice from './AgentModelChoice.svelte';
 	import AgentAssetPicker from './AgentAssetPicker.svelte';
 	import McpManager from './McpManager.svelte';
+	import RegionEditPrefs from './RegionEditPrefs.svelte';
 	import AgentPanelPrefs from '$lib/ai/agentPanel/ui/AgentPanelPrefs.svelte';
 	import { setAiOff } from '$lib/ai/aiSwitch';
 	import PrefsRow from './rows/PrefsRow.svelte';
+	import { rowShown } from './search/prefsRows';
 	import { m } from '$lib/paraglide/messages';
 
 	const ROW = 'border-surface-200-800 flex items-start justify-between gap-6 border-b py-4 last:border-b-0';
@@ -38,7 +40,7 @@
 	lookUpRefineAgents(true);
 
 	const AGENTS: { value: RefineAgent | ''; label: string }[] = [
-		{ value: 'dsh', label: 'DeepSeek Harness' },
+		{ value: 'dsh', label: 'Orca Agent' },
 		{ value: 'claude', label: m.prefs_ai_agent_claude() },
 		{ value: 'codex', label: m.prefs_ai_agent_codex() },
 		{ value: 'agy', label: m.prefs_ai_agent_agy() },
@@ -65,7 +67,7 @@
 		await refreshMcp();
 	}
 
-	// ===== 论文助手预设：人格文本 + 从本机 DSH 读技能 / 插件 =====
+	// ===== 论文助手预设：人格文本 + 从本机 Orca 读技能 =====
 	const PERSONA_MAX = 4000;
 	function extra(): Record<string, unknown> {
 		return settings.current as Record<string, unknown>;
@@ -83,14 +85,12 @@
 				: [];
 	}
 	const presetSkills = $derived(asList(extra().agentPresetSkills));
-	const presetPlugins = $derived(asList(extra().agentPresetPlugins));
 
 	function agentApi() {
 		return (
 			window as unknown as {
 				texpileAgent?: {
 					listSkills?: () => Promise<{ skills?: { name: string; description?: string }[] }>;
-					listPlugins?: () => Promise<{ plugins?: { name: string; version?: string; enabled?: boolean }[] }>;
 				};
 			}
 		).texpileAgent;
@@ -98,15 +98,6 @@
 	async function loadSkills() {
 		const r = await agentApi()?.listSkills?.();
 		return (r?.skills ?? []).map((s) => ({ name: s.name, description: s.description ?? '' }));
-	}
-	async function loadPlugins() {
-		const r = await agentApi()?.listPlugins?.();
-		return (r?.plugins ?? []).map((p) => ({
-			name: p.name,
-			description: (p.version ?? '').length > 48 ? `${(p.version ?? '').slice(0, 48)}…` : (p.version ?? ''),
-			aside: p.enabled ? '已启用' : '未启用',
-			warn: !p.enabled
-		}));
 	}
 	function toggleAsset(key: 'agentPresetSkills' | 'agentPresetPlugins', current: string[], name: string, on: boolean) {
 		updateSettings({ [key]: on ? [...current, name] : current.filter((s) => s !== name) } as never);
@@ -141,10 +132,10 @@
 	</Switch>
 {/snippet}
 
-<!-- ===== 论文助手（DSH）的运行预设 ===== -->
+<!-- ===== 论文助手（Orca）的运行预设 ===== -->
 <div class="border-surface-200-800 border-b py-3">
 	<div class="text-sm">论文助手预设</div>
-	<div class="text-muted text-xs">为 DSH 论文助手保存人格与预选的技能、插件；清单读取自本机 DSH。</div>
+	<div class="text-muted text-xs">为 Orca 论文助手保存人格与预选的技能；技能清单读取自本机 Orca。</div>
 </div>
 
 <!-- 人格：自由文本的自定义指令，容量指示在右上 -->
@@ -168,22 +159,16 @@
 
 <AgentAssetPicker
 	label="预设 Skill"
-	note="论文助手启动时预载的本机 DSH 技能"
+	note="论文助手首轮对话自动注入的 Orca 技能提示"
 	searchPlaceholder="搜索技能…"
-	emptyText="本机 DSH（~/.dsh/skills）里没有找到技能"
+	emptyText="未在 Orca 或 ~/.agents/skills 中找到技能"
 	load={loadSkills}
 	selected={presetSkills}
 	ontoggle={(name, on) => toggleAsset('agentPresetSkills', presetSkills, name, on)}
 />
-<AgentAssetPicker
-	label="预设插件"
-	note="论文助手启动时装载的本机 DSH 插件"
-	searchPlaceholder="搜索插件…"
-	emptyText="本机 DSH（desktop profile）里没有找到插件"
-	load={loadPlugins}
-	selected={presetPlugins}
-	ontoggle={(name, on) => toggleAsset('agentPresetPlugins', presetPlugins, name, on)}
-/>
+
+<!-- ===== 圈选编辑：每处圈选一个临时 AGENT（Typwriter-Orca），及它用的模型 ===== -->
+<RegionEditPrefs />
 
 <!-- ===== MCP 服务器（AGENT 对话的外接工具，如 Zotero 文献库） ===== -->
 <McpManager />
@@ -192,7 +177,9 @@
 <div class="border-surface-200-800 flex items-start justify-between gap-6 border-b py-4">
 	<div class="min-w-0">
 		<div class="text-sm">代理工作区</div>
-		<div class="text-muted text-xs">论文助手读写哪个文件夹；会话会绑定到该目录对应的 DSH 工作区（DSH 侧栏可见）。自定义目录须已存在。</div>
+		<div class="text-muted text-xs">
+			论文助手读写哪个文件夹；会话会绑定到该目录对应的 Orca 工作区（Orca 侧栏可见）。自定义目录须已存在。
+		</div>
 	</div>
 	<div class="flex shrink-0 flex-col items-end gap-2">
 		<div class="flex gap-1">
@@ -213,7 +200,7 @@
 			<input
 				class="input w-60 font-mono text-xs"
 				spellcheck="false"
-				placeholder="D:\AIWORK\TYPST PAPERS"
+				placeholder="e.g. ~/Documents/Papers"
 				value={(settings.current as Record<string, unknown>).agentWorkspacePath ?? ''}
 				onchange={(e) => updateSettings({ agentWorkspacePath: e.currentTarget.value.trim() } as never)}
 			/>
@@ -221,66 +208,60 @@
 	</div>
 </div>
 
-<!-- ===== 是否继承宿主插件 ===== -->
-<div class="border-surface-200-800 flex items-start justify-between gap-6 border-b py-4">
-	<div class="min-w-0">
-		<div class="text-sm">继承宿主插件</div>
-		<div class="text-muted text-xs">
-			开着：论文助手复用本机 DSH 的插件与登录态（启动约 9 秒）。关掉：用独立的 DSH 家目录，插件更干净、启动更快， 但需要在那个家目录里有 API
-			key。
-		</div>
-	</div>
-	{@render toggle((settings.current as Record<string, unknown>).agentInheritHostPlugins !== false, (v) =>
-		updateSettings({ agentInheritHostPlugins: v } as never)
-	)}
-</div>
+<!-- no 继承宿主插件 (agentInheritHostPlugins) switch: Orca keeps the agents' profiles and plugins itself -->
 <PrefsRow id="ai-off">
 	{@render toggle(settings.current.aiOff === true, (v) => void onAiOff(v))}
 </PrefsRow>
 
 <!-- what the switch turns off stays in sight, as it was picked, for when it is turned back on -->
 <div class:opacity-50={settings.current.aiOff} inert={settings.current.aiOff}>
-	<!-- persisted through the main process, not updateSettings: flipping this also has to start or stop the
-	     loopback server, and main owns it -->
-	<PrefsRow id="mcp">
-		{@render toggle(settings.current.mcpEnabled === true, (v) => void onMcpToggle(v))}
-	</PrefsRow>
-	{#if settings.current.mcpEnabled === true && mcp}
-		<div class="border-surface-200-800 flex items-center justify-between gap-3 border-b py-3">
-			{#if mcp.running && mcp.port}
-				<span class="text-muted text-xs">{m.prefs_mcp_status({ addr: `127.0.0.1:${mcp.port}` })}</span>
-				<!-- the command lives in its own modal: it is long, and read once -->
-				<button class="btn btn-xs preset-tonal shrink-0 text-xs" onclick={() => (setupOpen = true)}>{m.prefs_mcp_show()}</button>
-			{:else}
-				<span class="text-error-ink text-xs">{m.prefs_mcp_error({ error: mcp.error ?? '' })}</span>
-			{/if}
-		</div>
-	{/if}
-
-	<PrefsRow id="ai-agent">
-		<CheckChoiceList
-			one
-			choices={agentChoices}
-			values={ticked.length ? ticked : settings.current.refineAgents ? [''] : []}
-			label={m.prefs_ai_agent()}
-			ontoggle={pick}
-			below={customCommand}
-		/>
-	</PrefsRow>
-	{#each tickedPresets as agent (agent)}
-		{#if installed?.[agent]}
-			<div class={ROW}>
-				<AgentModelChoice {agent} />
-			</div>
-		{:else if installed}
-			<!-- "Not found" beside the name says nothing about the way out, and the folder list is in another category -->
-			<div class="border-surface-200-800 border-b py-3">
-				<p class="text-muted text-xs leading-relaxed">{m.prefs_ai_agent_elsewhere({ agent: agentName(agent) })}</p>
+	{#if rowShown('mcp')}
+		<!-- persisted through the main process, not updateSettings: flipping this also has to start or stop the
+		     loopback server, and main owns it -->
+		<PrefsRow id="mcp">
+			{@render toggle(settings.current.mcpEnabled === true, (v) => void onMcpToggle(v))}
+		</PrefsRow>
+		{#if settings.current.mcpEnabled === true && mcp}
+			<div class="border-surface-200-800 flex items-center justify-between gap-3 border-b py-3">
+				{#if mcp.running && mcp.port}
+					<span class="text-muted text-xs">{m.prefs_mcp_status({ addr: `127.0.0.1:${mcp.port}` })}</span>
+					<!-- the command lives in its own modal: it is long, and read once -->
+					<button class="btn btn-xs preset-tonal shrink-0 text-xs" onclick={() => (setupOpen = true)}>{m.prefs_mcp_show()}</button>
+				{:else}
+					<span class="text-error-ink text-xs">{m.prefs_mcp_error({ error: mcp.error ?? '' })}</span>
+				{/if}
 			</div>
 		{/if}
-	{/each}
+	{/if}
 
-	<AgentPanelPrefs />
+	{#if rowShown('ai-agent')}
+		<PrefsRow id="ai-agent">
+			<CheckChoiceList
+				one
+				choices={agentChoices}
+				values={ticked.length ? ticked : settings.current.refineAgents ? [''] : []}
+				label={m.prefs_ai_agent()}
+				ontoggle={pick}
+				below={customCommand}
+			/>
+		</PrefsRow>
+		{#each tickedPresets as agent (agent)}
+			{#if installed?.[agent]}
+				<div class={ROW}>
+					<AgentModelChoice {agent} />
+				</div>
+			{:else if installed}
+				<!-- "Not found" beside the name says nothing about the way out, and the folder list is in another category -->
+				<div class="border-surface-200-800 border-b py-3">
+					<p class="text-muted text-xs leading-relaxed">{m.prefs_ai_agent_elsewhere({ agent: agentName(agent) })}</p>
+				</div>
+			{/if}
+		{/each}
+	{/if}
+
+	{#if rowShown('agent-panel')}
+		<AgentPanelPrefs />
+	{/if}
 </div>
 
 <McpSetupModal bind:open={setupOpen} port={mcp?.port ?? null} />

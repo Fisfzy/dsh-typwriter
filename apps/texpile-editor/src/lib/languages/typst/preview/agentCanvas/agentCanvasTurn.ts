@@ -7,7 +7,8 @@ import { fileService } from '$lib/files/service/fileService';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
 import { beginAgentActivity, failAgentActivity, finishAgentActivity, warnScopeViolation } from '$lib/ai/agentPanel/agentActivity.svelte';
 import { outOfRange } from '$lib/ai/agentPanel/scopeGuard';
-import { beginAgentRegion, type AgentRegionRect } from '$lib/ai/agentRegion.svelte';
+import { beginAgentRegion, cancelAgentRegion, type AgentRegionRect } from '$lib/ai/agentRegion.svelte';
+import { startTempRegionEdit, usesTempAgent } from '$lib/ai/regionEdit';
 
 export type RegionPayload = {
 	/** 绝对路径（tinymist 解析原样给出） */
@@ -77,6 +78,22 @@ export async function sendRegionEdit(r: RegionPayload, intent: string, highlight
 	if (!intent.trim()) throw new Error('先写一句你想让 AI 做什么');
 	const root = workspaceRoot.current;
 	if (!root) throw new Error('没有打开的工作区');
+	// Orca 宿主：默认交给单独的临时 AGENT（论文文件夹的工作区里启动，确认保留/回退后销毁），
+	// 不占用 AGENT 面板里的对话；进度与确认都在右下角的提示里
+	if (usesTempAgent()) {
+		if (highlight) beginAgentRegion('preview', highlight);
+		try {
+			await startTempRegionEdit(
+				{ file: r.file, fromLine: r.fromLine, toLine: r.toLine, fromChar: r.fromChar, toChar: r.toChar, intent },
+				buildRegionPrompt(r, intent),
+				root
+			);
+		} catch (e) {
+			if (highlight) cancelAgentRegion();
+			throw e;
+		}
+		return;
+	}
 	await openAgentSession(root);
 	if (agentSession.state !== 'ready') throw new Error('AGENT 会话还没就绪');
 	// 先落盘（快照要拿到"轮次前"的真实内容），再快照，再发

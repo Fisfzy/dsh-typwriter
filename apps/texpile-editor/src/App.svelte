@@ -170,8 +170,21 @@
 			{#if toast.action}
 				<Toast.ActionTrigger>{toast.action.label}</Toast.ActionTrigger>
 			{/if}
-			<!-- a toast for work under way ends with it, or with its own action; closing it would only hide the work -->
-			{#if toast.type !== 'loading'}<Toast.CloseTrigger />{/if}
+			<!-- a second choice beside the action (e.g. keep / revert a selection edit) -->
+			{#if toast.meta?.secondary}
+				<button
+					type="button"
+					class="btn btn-sm preset-tonal shrink-0"
+					onclick={() => {
+						const secondary = toast.meta?.secondary as { onClick?: () => void } | undefined;
+						toaster.dismiss(toast.id);
+						secondary?.onClick?.();
+					}}>{toast.meta.secondary.label}</button
+				>
+			{/if}
+			<!-- a toast for work under way ends with it, or with its own action; closing it would only hide the work.
+			     One that waits on a choice (closable: false) closes only through that choice -->
+			{#if toast.type !== 'loading' && toast.closable !== false}<Toast.CloseTrigger />{/if}
 		</Toast>
 	{/snippet}
 </Toast.Group>

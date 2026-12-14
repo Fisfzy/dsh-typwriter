@@ -14,6 +14,7 @@ import { agentUnavailable } from './agentAvailability';
 import { attachedBlocks } from './attach/attached';
 import { imageBlocks } from './attach/pastedImages';
 import { panelTabOff } from './agentOffer.svelte';
+import { shareAgentSession } from './orcaAgent';
 import type {
 	AcpEvent,
 	AgentCommand,
@@ -241,6 +242,32 @@ export class AgentSession {
 		if (conversation === this.conversation) this.chats = chats;
 	}
 
+	/** whether earlier chats can be renamed and dropped from the list (Orca's sessions can) */
+	get managesChats(): boolean {
+		const bridge = this.bridge();
+		return !!bridge?.renameChat && !!bridge?.forgetChat;
+	}
+
+	/** rename an earlier chat; resolves to an error to show, or null */
+	async renameChat(id: string, title: string): Promise<string | null> {
+		const bridge = this.bridge();
+		if (!bridge?.renameChat) return '无法重命名';
+		const r = await bridge.renameChat(id, title);
+		if (!r.ok) return r.error ?? '重命名失败';
+		await this.listChats();
+		return null;
+	}
+
+	/** drop an earlier chat from the list (never the one open); resolves to an error to show, or null */
+	async forgetChat(id: string): Promise<string | null> {
+		const bridge = this.bridge();
+		if (!bridge?.forgetChat || id === this.chat) return '无法移除当前对话';
+		const r = await bridge.forgetChat(id);
+		if (!r.ok) return r.error ?? '移除失败';
+		await this.listChats();
+		return null;
+	}
+
 	/** an earlier chat, which the agent replays into the panel */
 	async openChat(id: string): Promise<void> {
 		const bridge = this.bridge();
@@ -267,6 +294,8 @@ export class AgentSession {
 }
 
 export const agentSession = new AgentSession();
+// Orca's plugin shim reaches the panel's conversation here: the chat open, the agent's name, openChat
+shareAgentSession(agentSession);
 
 /** the conversation for this folder, starting one if there is none. With no agent chosen yet main starts
  *  nothing and the tab asks for one: the reader picks the agent, Texpile never picks it for them */

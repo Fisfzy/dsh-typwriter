@@ -8,6 +8,7 @@ import { resolveExactly } from '$lib/comments/anchorSearch';
 import { projectIntelStore } from '$lib/stores/projectIntel';
 import type { SourceEdit } from '$lib/workspace/suggestions/suggestionsController';
 import { agentEditProblem, knownCiteKeys } from './agentEditGuard';
+import { orcaAgentName } from './agentPanel/orcaAgent';
 import { contextAround, refinedText, refinePrompt } from './refinePrompt';
 import type { RefineAction } from './refineActions';
 import { refineAgentsOffered, refineTurnedOff } from './refineAgents.svelte';
@@ -59,7 +60,7 @@ export function agentName(agent: RefineAgent): string {
 	if (agent === 'claude') return 'Claude';
 	if (agent === 'codex') return 'Codex';
 	if (agent === 'agy') return 'Antigravity';
-	if (agent === 'dsh') return 'DeepSeek Harness';
+	if (agent === 'dsh') return orcaAgentName();
 	const { aiAgentCommand } = settings.current;
 	// the program a custom command runs, without its folder or extension
 	const program =

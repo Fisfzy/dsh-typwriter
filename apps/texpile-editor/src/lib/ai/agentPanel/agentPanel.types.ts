@@ -83,8 +83,17 @@ export type AcpEvent =
 	| { type: 'permission'; id: string; toolCall: { title?: string | null }; options: PermissionAsk['options'] }
 	| { type: 'permission-done'; id: string };
 
-/** a past chat as the agent lists it */
-export type ChatInfo = { id: string; title: string | null; updatedAt: string | null };
+/** a past chat as the agent lists it. Orca's sessions also say what each runs: its agent and the model it
+ *  launched with (null: the agent's own default), which a launched chat keeps */
+export type ChatInfo = {
+	id: string;
+	title: string | null;
+	updatedAt: string | null;
+	agent?: string | null;
+	model?: string | null;
+	reasoningEffort?: string | null;
+	launched?: boolean;
+};
 
 export type TurnChange = { path: string; kind: ChangedFile['change']; before: string | null };
 export type PromptResult = { ok: boolean; stopReason?: string; error?: string; changes: TurnChange[] };

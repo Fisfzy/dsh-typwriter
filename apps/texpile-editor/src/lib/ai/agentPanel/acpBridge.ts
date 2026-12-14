@@ -11,6 +11,10 @@ export type AcpBridge = {
 	setConfig(configId: string, value: string): Promise<void>;
 	chats(): Promise<ChatInfo[]>;
 	openChat(id: string): Promise<{ ok: boolean; error?: string }>;
+	/** rename a past chat (Orca's sessions: in Orca too); a bridge without it cannot */
+	renameChat?(id: string, title: string): Promise<{ ok: boolean; error?: string }>;
+	/** drop a past chat from the list; a bridge without it cannot */
+	forgetChat?(id: string): Promise<{ ok: boolean; error?: string }>;
 	close(): void;
 	onEvent(cb: (event: AcpEvent) => void): () => void;
 };

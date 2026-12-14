@@ -264,10 +264,25 @@ const CHECK_ROWS: PrefsRowDef[] = LATEX_CHECK_IDS.flatMap((id) => [
 
 const LATEX_AT = STATIC_ROWS.findIndex((r) => r.id === 'package-files-global');
 
+// Settings that do not apply inside Orca, which runs the agents and their MCP servers, Zotero, the updates and the
+// window itself. Like a retired tab's, their rows stay registered and their panels keep them, behind rowShown
+const OFF_IN_ORCA: ReadonlySet<string> = new Set<PrefsRowId>([
+	'window-transparency',
+	'snippets-global',
+	'check-new-versions',
+	'zotero',
+	'cite-doi',
+	'reopen-last-folder',
+	'check-updates',
+	'mcp',
+	'ai-agent',
+	'agent-panel'
+]);
+
 // a retired tab's rows stay registered — its panel is still in the source — but are on no screen,
-// so search does not offer them
+// so search does not offer them; so are the rows that do not apply inside Orca
 function retired(r: PrefsRowDef): PrefsRowDef {
-	return RETIRED_TABS.includes(r.tab) ? { ...r, shown: () => false } : r;
+	return RETIRED_TABS.includes(r.tab) || OFF_IN_ORCA.has(r.id) ? { ...r, shown: () => false } : r;
 }
 
 export const PREFS_ROWS: readonly PrefsRowDef[] = [...STATIC_ROWS.slice(0, LATEX_AT), ...CHECK_ROWS, ...STATIC_ROWS.slice(LATEX_AT)].map(
@@ -280,4 +295,9 @@ export function rowDef(id: PrefsRowId): PrefsRowDef {
 	const def = BY_ID.get(id);
 	if (!def) throw new Error(`Preferences row ${id} is not registered`);
 	return def;
+}
+
+/** whether a row is on screen; the panels ask it for the rows that are off inside Orca (OFF_IN_ORCA) */
+export function rowShown(id: PrefsRowId): boolean {
+	return rowDef(id).shown?.() ?? true;
 }

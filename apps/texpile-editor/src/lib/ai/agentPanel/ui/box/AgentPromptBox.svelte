@@ -20,13 +20,14 @@
 	import { ImageAttachments } from '../../attach/imageAttachments.svelte';
 	import { droppedPaths } from '../../attach/dropPaths';
 	import { consumeAgentPrompt } from '../../pendingPrompt.svelte';
-	import { permissionState, permLabel, permissionOptions, loadPermission, selectPermission } from '../../permissionState.svelte';
+	import { loadPermission } from '../../permissionState.svelte';
 	import PermissionConfirm from './PermissionConfirm.svelte';
 	import PanelExpandToggle from './PanelExpandToggle.svelte';
 	import { PRESET_PROMPTS } from '../../presetPrompts';
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { agentSession } from '../../agentSession.svelte';
+	import { announceAgentSelected } from '../../orcaAgent';
 	import type { AgentCommand, Attached, ConfigOption, ContextUsage, PastedImage } from '../../agentPanel.types';
 
 	type Props = {
@@ -131,10 +132,11 @@
 		}>;
 		selectModel?: (
 			sessionId: string,
-			sel: { provider: string; model: string; reasoningEffort?: string }
-		) => Promise<{ selected: ModelSel }>;
+			sel: { provider: string; model?: string | null; reasoningEffort?: string }
+		) => Promise<{ selected: ModelSel; switchedAgentOnLiveSession?: boolean; nextSessionId?: string | null }>;
 	};
-	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: string[] } | null>(null);
+	/** agents: each catalog group's display name by its id (provider), which names the agent Orca runs */
+	let modelData = $state<{ models: ModelEntry[]; agents?: Record<string, string>; current: ModelSel; efforts: string[] } | null>(null);
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
 
 	$effect(() => {
@@ -143,6 +145,7 @@
 				.modelCatalog()
 				.then((c) => {
 					const models: ModelEntry[] = [];
+					const agents = Object.fromEntries((c.groups ?? []).map((g) => [g.id, g.name || g.id]));
 					for (const g of c.groups ?? []) {
 						for (const m of g.models ?? []) {
 							models.push({
@@ -154,7 +157,7 @@
 							});
 						}
 					}
-					modelData = { models, current: c.default ?? { provider: null, model: null, reasoningEffort: null }, efforts: [] };
+					modelData = { models, agents, current: c.default ?? { provider: null, model: null, reasoningEffort: null }, efforts: [] };
 				})
 				.catch(() => {});
 			return;
@@ -169,20 +172,47 @@
 			)
 			.catch(() => {});
 	});
+	// Orca 的代理切换胶囊（插件 shim）先把切换交给这里，Svelte 状态、新会话由面板收尾；接住了就标记，shim 不再自己直连
+	$effect(() => {
+		function onExternalSelect(e: Event): void {
+			const provider = (e as CustomEvent<{ provider?: string } | null>).detail?.provider;
+			if (!provider || !modelData) return;
+			(e as Event & { __twHandled?: boolean }).__twHandled = true;
+			void applyModel({ provider });
+		}
+		window.addEventListener('typwriter:external-select-agent', onExternalSelect);
+		return () => window.removeEventListener('typwriter:external-select-agent', onExternalSelect);
+	});
+	/** 选定之后：代理的显示名写进全局（面板标题读它），并广播给 Orca 的 shim */
+	function announceSelected(provider: string | null, detail: unknown): void {
+		announceAgentSelected((provider && modelData?.agents?.[provider]) || provider || 'Orca Agent', detail);
+	}
 	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
 		if (!modelData) return;
 		// 原生：作用于当前会话（agentSession.chat 即 sessionId），立即生效
 		if (nativeSession?.selectModel && agentSession.chat) {
-			const provider = patch.provider ?? modelData.current.provider;
-			const model = patch.model ?? modelData.current.model;
-			if (!provider || !model) return;
+			const cur = modelData.current;
+			const provider = patch.provider ?? cur.provider;
+			// 换了代理而没选模型：给 null，宿主改用新代理自己的默认模型（它不认识旧代理的模型 id）
+			const model =
+				patch.model === undefined
+					? patch.provider !== undefined && patch.provider !== cur.provider
+						? null
+						: (cur.model ?? undefined)
+					: patch.model;
+			if (!provider) return;
 			try {
 				const r = await nativeSession.selectModel(agentSession.chat, {
 					provider,
 					model,
 					reasoningEffort: patch.reasoningEffort ?? undefined
 				});
-				if (r?.selected) modelData = { ...modelData, current: r.selected };
+				if (r?.selected) {
+					modelData = { ...modelData, current: r.selected };
+					announceSelected(r.selected.provider, r);
+				}
+				// 已开始的对话上换了代理：宿主另起了一个新会话，面板跟过去
+				if (r?.switchedAgentOnLiveSession && r.nextSessionId) await agentSession.openChat(r.nextSessionId);
 			} catch {
 				/* 会话可能刚切换：保持现状 */
 			}
@@ -193,7 +223,10 @@
 		if (!api?.setModel) return;
 		try {
 			const r = await api.setModel(patch);
-			if (r?.current) modelData = { ...modelData, current: r.current };
+			if (r?.current) {
+				modelData = { ...modelData, current: r.current };
+				announceSelected(r.current.provider, r);
+			}
 		} catch {
 			/* 落盘失败：保持现状 */
 		}
@@ -208,14 +241,10 @@
 	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限）----
 	// 状态与读写逻辑在 permissionState.svelte.ts（写 DSH profile patch 的 defaultPreset，
 	// 与 DSH 设置界面同一落点），**新对话生效**；完全权限走确认框。
-	const currentPermLabel = $derived(permLabel(permissionState.current.preset));
-	const permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);
+	// Orca 里代理的权限归 Orca 管：输入框下不再给权限下拉
 	$effect(() => {
 		loadPermission();
 	});
-	function applyPermission(preset: string): void {
-		selectPermission(preset);
-	}
 	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
 	const GROUP_VISIBLE = 8;
 	const modelGroups = $derived.by(() => {
@@ -254,10 +283,30 @@
 			}
 		];
 	});
-	const currentModelLabel = $derived(modelData?.current.model ?? '模型');
+	// 「代理 · 模型」：模型是代理的默认（default）时只写代理名
+	const currentModelLabel = $derived.by(() => {
+		const cur = modelData?.current;
+		if (!cur?.provider) return '模型';
+		const agent = modelData?.agents?.[cur.provider] ?? cur.provider;
+		if (!cur.model || cur.model === 'default') return agent;
+		const name = modelData?.models.find((x) => x.provider === cur.provider && x.id === cur.model)?.name ?? cur.model;
+		return `${agent} · ${name}`;
+	});
 	const currentEffortLabel = $derived.by(() => {
 		const e = modelData?.current.reasoningEffort;
 		return e ? `思考 ${currentEfforts.find((option) => option.value === e)?.label ?? reasoningEffortLabel(e)}` : '思考 默认';
+	});
+	// 已开始的对话一直用启动时的代理、模型与思考强度（Orca 不能给它换）：和上面的选择不同时，在输入框下说一声
+	const chatRunsOn = $derived.by(() => {
+		const chat = agentSession.chats.find((c) => c.id === agentSession.chat);
+		const cur = modelData?.current;
+		if (!chat?.launched || !chat.agent || !cur?.provider) return '';
+		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
+		const curModel = cur.model && cur.model !== 'default' ? cur.model : null;
+		if (chat.agent === cur.provider && chatModel === curModel && (chat.reasoningEffort ?? null) === (cur.reasoningEffort ?? null)) return '';
+		const agent = modelData?.agents?.[chat.agent] ?? chat.agent;
+		const name = chatModel ? (modelData?.models.find((x) => x.provider === chat.agent && x.id === chatModel)?.name ?? chatModel) : '默认模型';
+		return `本对话仍用 ${agent} · ${name}${chat.reasoningEffort ? ` · ${chat.reasoningEffort}` : ''}；上面的选择从新对话开始生效`;
 	});
 
 	// while the / menu is open the arrows, Enter, Tab and Escape are its; Enter only completes, a second one sends
@@ -352,6 +401,9 @@
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
+		{#if chatRunsOn}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{chatRunsOn}</p>
+		{/if}
 		<div class="border-surface-200-800 mt-1.5 flex items-end gap-1.5 border-t pt-1.5">
 			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 				<AgentAddMenu
@@ -372,7 +424,8 @@
 						}}
 					>
 						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, currentModelLabel, '切换模型（新对话生效）')}
+							<!-- the label is cut short in the box: the whole of it on hover -->
+							{@render settingTrigger({ ...attrs, title: currentModelLabel }, currentModelLabel, '切换模型（新对话生效）')}
 						{/snippet}
 					</MenuDropdown>
 					<MenuDropdown
@@ -384,13 +437,8 @@
 							{@render settingTrigger(
 								attrs,
 								currentEffortLabel,
-								nativeSession?.selectModel ? '思考强度（当前对话生效）' : '思考强度（新对话生效）'
+								nativeSession?.selectModel ? '思考强度（新对话生效；已开始的对话保持原设置）' : '思考强度（新对话生效）'
 							)}
-						{/snippet}
-					</MenuDropdown>
-					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
-						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, currentPermLabel, '权限（新对话生效）')}
 						{/snippet}
 					</MenuDropdown>
 					<PanelExpandToggle />

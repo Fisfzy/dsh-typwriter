@@ -12,6 +12,7 @@
 	import PrefsHeading from './rows/PrefsHeading.svelte';
 	import PrefsRow from './rows/PrefsRow.svelte';
 	import PrefsSwitchRow from './rows/PrefsSwitchRow.svelte';
+	import { rowShown } from './search/prefsRows';
 	import { m } from '$lib/paraglide/messages';
 
 	// what git config says in the open folder: read-only here, set with git config
@@ -55,11 +56,13 @@
 
 <PrefsHeading section="git" />
 <div class="pl-4">
-	<PrefsSwitchRow
-		id="check-new-versions"
-		checked={settings.current.checkForNewVersions !== false}
-		onChange={(v) => updateSettings({ checkForNewVersions: v })}
-	/>
+	{#if rowShown('check-new-versions')}
+		<PrefsSwitchRow
+			id="check-new-versions"
+			checked={settings.current.checkForNewVersions !== false}
+			onChange={(v) => updateSettings({ checkForNewVersions: v })}
+		/>
+	{/if}
 	{#if gitId}
 		<PrefsRow id="git-identity">
 			<div class="text-muted min-w-0 text-right text-sm">

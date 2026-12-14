@@ -6,6 +6,7 @@ import type { AcpBridge } from './acpBridge';
 import type { AcpEvent, ChatInfo, PromptResult } from './agentPanel.types';
 import { cancelled, failure, messageOf, NativeTurnTracker } from './nativeTurn';
 import type { MessageLike, WireEvent } from './nativeTurn';
+import { orcaAgentName } from './orcaAgent';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
 
 type SessionApi = {
@@ -13,7 +14,22 @@ type SessionApi = {
 	create(opts: { cwd?: string; sessionId?: string }): Promise<{ sessionId: string; agentPreset?: string }>;
 	prompt(sessionId: string, text: string, requestId: string): Promise<{ accepted: boolean }>;
 	cancel(sessionId: string): Promise<unknown>;
-	list(): Promise<Array<{ sessionId: string; updatedAt: number; cwd?: string; blank?: boolean }>>;
+	list(): Promise<
+		Array<{
+			sessionId: string;
+			updatedAt: number;
+			cwd?: string;
+			blank?: boolean;
+			title?: string | null;
+			agent?: string | null;
+			model?: string | null;
+			reasoningEffort?: string | null;
+			launched?: boolean;
+		}>
+	>;
+	/** Orca 宿主：改名（已启动的会话在 Orca 里同步）、从列表移除（Orca 不能删会话，只是不再显示） */
+	renameSession?(sessionId: string, title: string): Promise<{ ok: boolean; title?: string; error?: string }>;
+	forgetSession?(sessionId: string): Promise<{ ok: boolean; error?: string }>;
 	page(sessionId: string, maxMessages?: number): Promise<{ records: unknown[]; hasMore: boolean } | null>;
 	follow(
 		sessionId: string,
@@ -22,25 +38,44 @@ type SessionApi = {
 };
 
 // 会话粘性：面板开合 / 页面重载后仍回到"当前正在用的那个"会话，而不是永远吸附最新。
-// 模块级 + localStorage 双层：前者管面板开合，后者管整页刷新。换工作区由 cwd 校验拦下。
-const PIN_KEY = 'texpile:agent-session-pin';
+// 按论文目录各记一条（模块级 + localStorage 双层：前者管面板开合，后者管整页刷新），换论文各回各的。
+const PINS_KEY = 'texpile:agent-session-pins';
+/** 旧版只存一条 {root, id}，读回来却被当成 id 字符串比较，整页刷新后永远对不上；读一次并迁过来 */
+const OLD_PIN_KEY = 'texpile:agent-session-pin';
 /** 本次面板实际使用的 AGENT 目录（= 会话 cwd / DSH Workspace 路径）；start 时设置 */
 let activeRoot = '';
-let pinnedSessionId: string | null = null;
-try {
-	pinnedSessionId = JSON.parse(localStorage.getItem(PIN_KEY) ?? 'null') as string | null;
-} catch {
-	pinnedSessionId = null;
+const pins = new Map<string, string>();
+
+function rootKey(root: string): string {
+	return root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 }
+
+try {
+	const saved = JSON.parse(localStorage.getItem(PINS_KEY) ?? '{}') as Record<string, unknown>;
+	for (const [root, id] of Object.entries(saved ?? {})) if (typeof id === 'string' && id) pins.set(root, id);
+	const old = JSON.parse(localStorage.getItem(OLD_PIN_KEY) ?? 'null') as { root?: unknown; id?: unknown } | null;
+	if (old && typeof old.root === 'string' && typeof old.id === 'string' && !pins.has(rootKey(old.root))) {
+		pins.set(rootKey(old.root), old.id);
+	}
+} catch {
+	/* 损坏的记录：当作没有粘住的会话 */
+}
+
+/** 这个论文目录上次在用的会话 */
+function pinnedFor(root: string): string | null {
+	return root ? (pins.get(rootKey(root)) ?? null) : null;
+}
+
 function pinSession(root: string, id: string): void {
-	pinnedSessionId = id;
+	pins.set(rootKey(root), id);
 	try {
-		localStorage.setItem(PIN_KEY, JSON.stringify({ root, id }));
+		localStorage.setItem(PINS_KEY, JSON.stringify(Object.fromEntries(pins)));
+		localStorage.removeItem(OLD_PIN_KEY);
 	} catch {
 		/* 隐私模式等：粘性降级为会话内有效 */
 	}
 }
-// 已知标题：session/title 事件 + 本地首条消息种子。session/list 不带标题，DSH 只在 follow 流里发
+// 已知标题：session/title 事件 + 本地首条消息种子。DSH 的 session/list 不带标题，只在 follow 流里发（Orca 的列表带）
 const knownTitles = new Map<string, string>();
 
 // 本地可读标题（只存在 Typwriter 的 localStorage，不写回 DSH）：圈选会话的 DSH 标题
@@ -209,6 +244,15 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			return;
 		}
 		if (f.type === 'event' && f.event) {
+			// Orca 报上来这一轮改过的文件：转给页面（插件 shim 出 Diff 条），不进对话、不参与轮次判定
+			if (f.event.type === 'typwriter/turn-diff') {
+				try {
+					window.dispatchEvent(new CustomEvent('typwriter:turn-diff', { detail: f.event['data'] }));
+				} catch {
+					/* 没有页面可通知：丢弃 */
+				}
+				return;
+			}
 			observeTurn(f.event, true);
 			// 工具调用：tool/call（挂起）→ tool/result（完成/失败），按 callId 配对成步骤卡片
 			if (f.event.type === 'tool/call' || f.event.type === 'tool/result') {
@@ -249,7 +293,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		emit?.({
 			type: 'state',
 			state: 'ready',
-			title: 'DeepSeek Harness',
+			title: orcaAgentName(),
 			chat: id,
 			history: true,
 			takesSelection: true,
@@ -287,8 +331,9 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				//   粘住的（面板开合/整页刷新后）→ 原会话，绝不被"最新"挤掉
 				//   首次进入 → 最新非空会话
 				let target: string | undefined;
-				if (!opts?.fresh && pinnedSessionId && mine.some((c) => c.sessionId === pinnedSessionId)) {
-					target = pinnedSessionId;
+				const pinned = pinnedFor(root);
+				if (!opts?.fresh && pinned && mine.some((c) => c.sessionId === pinned)) {
+					target = pinned;
 				} else if (!opts?.fresh) {
 					target = mine.filter((c) => !c.blank).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
 				}
@@ -326,7 +371,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			const requestId = 'native-req-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 			ownRpcIds.add(requestId);
 			const { promise, resolve } = Promise.withResolvers<{ result: PromptResult; eventType?: string }>();
-			const timer = setTimeout(() => prompt.finish(failure('未收到 AGENT 轮次结束事件（3 分钟超时）')), 180000);
+			const timer = setTimeout(() => prompt.finish(failure('未收到 AGENT 轮次结束事件（5 分钟超时）')), 300000);
 			let cancelTimer: ReturnType<typeof setTimeout> | undefined;
 			const prompt: PendingPrompt = {
 				cancelRequested: false,
@@ -370,7 +415,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 						detail: { type: eventType ?? 'turn/error', sessionId: id, stopReason: result.stopReason, error: result.error }
 					})
 				);
-				if (!followFailed) emit?.({ type: 'state', state: 'ready', title: 'DeepSeek Harness', chat: id, history: true });
+				if (!followFailed) emit?.({ type: 'state', state: 'ready', title: orcaAgentName(), chat: id, history: true });
 			}
 			return result;
 		},
@@ -390,19 +435,51 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				list
 					// 只看当前项目；空白会话（建了没发消息）只在它是当前/粘住的会话时保留
 					.filter((c) => (c.cwd ?? '').replace(/\\/g, '/').toLowerCase() === root)
-					.filter((c) => !c.blank || c.sessionId === sessionId || c.sessionId === pinnedSessionId)
+					.filter((c) => !c.blank || c.sessionId === sessionId || c.sessionId === pinnedFor(root))
 					.sort((a, b) => b.updatedAt - a.updatedAt)
 					.map((c) => ({
 						id: c.sessionId,
-						// 标题优先级：本地面板起的可读标题 > DSH session/title > 无（UI 用 id 前 8 位兜底）
-						title: localTitles.get(c.sessionId) ?? knownTitles.get(c.sessionId) ?? null,
-						updatedAt: new Date(c.updatedAt).toISOString()
+						// 标题优先级：本地面板起的可读标题 > session/title 事件 > 列表自带的标题 > 无（UI 用 id 前 8 位兜底）
+						title: localTitles.get(c.sessionId) ?? knownTitles.get(c.sessionId) ?? c.title ?? null,
+						updatedAt: new Date(c.updatedAt).toISOString(),
+						// Orca 的列表还带上每个会话的代理与启动时的模型（已启动的会话一直用它）
+						agent: c.agent ?? null,
+						model: c.model ?? null,
+						reasoningEffort: c.reasoningEffort ?? null,
+						launched: c.launched === true
 					}))
 			);
 		},
 		async openChat(id) {
 			try {
 				await attach(session, id);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: String((e as Error).message || e) };
+			}
+		},
+		async renameChat(id, title) {
+			const name = title.trim();
+			if (!name || !session.renameSession) return { ok: false, error: '无法重命名' };
+			try {
+				const r = await session.renameSession(id, name);
+				if (!r?.ok) return { ok: false, error: r?.error ?? '重命名失败' };
+				// 本地标题优先于列表里的：一起改，否则列表还显示旧名
+				setLocalTitle(id, r.title ?? name);
+				knownTitles.set(id, r.title ?? name);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: String((e as Error).message || e) };
+			}
+		},
+		async forgetChat(id) {
+			if (!session.forgetSession) return { ok: false, error: '无法移除' };
+			try {
+				const r = await session.forgetSession(id);
+				if (!r?.ok) return { ok: false, error: r?.error ?? '移除失败' };
+				localTitles.delete(id);
+				saveLocalTitles();
+				knownTitles.delete(id);
 				return { ok: true };
 			} catch (e) {
 				return { ok: false, error: String((e as Error).message || e) };

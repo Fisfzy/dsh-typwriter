@@ -7,6 +7,7 @@
 	import ThemePicker from '../ThemePicker.svelte';
 	import PrefsRow from '../rows/PrefsRow.svelte';
 	import PrefsSwitchRow from '../rows/PrefsSwitchRow.svelte';
+	import { rowShown } from '../search/prefsRows';
 	import { m } from '$lib/paraglide/messages';
 
 	// the browser has no glass of its own; on the desktop it needs macOS or Windows 11 (windowGlass.ts)
@@ -17,12 +18,14 @@
 	<AppearanceMode />
 </PrefsRow>
 <ThemePicker />
-<PrefsSwitchRow
-	id="window-transparency"
-	checked={windowGlass.works && settings.current.transparentWindow === true}
-	onChange={(v) => updateSettings({ transparentWindow: v })}
-	why={glassUnavailable}
-/>
+{#if rowShown('window-transparency')}
+	<PrefsSwitchRow
+		id="window-transparency"
+		checked={windowGlass.works && settings.current.transparentWindow === true}
+		onChange={(v) => updateSettings({ transparentWindow: v })}
+		why={glassUnavailable}
+	/>
+{/if}
 <!-- the one setting a user may need to find while the UI is in a language they cannot read, so it carries an icon the others do not -->
 <PrefsRow id="ui-language" icon={Languages}>
 	<!-- sized by its widest label: a fixed width ran long language names under the native arrow -->

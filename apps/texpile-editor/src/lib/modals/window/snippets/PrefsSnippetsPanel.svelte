@@ -12,7 +12,7 @@
 		setGlobalSnippetsOn
 	} from '$lib/editor/snippets/file/snippetLoader';
 	import { describeSnippetProblem, snippetStatus } from '$lib/editor/snippets/file/snippetStatus.svelte';
-	import { rowDef, type PrefsRowId } from '../search/prefsRows';
+	import { rowDef, rowShown, type PrefsRowId } from '../search/prefsRows';
 	import PrefsRow from '../rows/PrefsRow.svelte';
 	import { m } from '$lib/paraglide/messages';
 
@@ -93,16 +93,18 @@
 	},
 	root || guest ? '' : m.prefs_snippets_project_none()
 )}
-{@render fileRow(
-	'snippets-global',
-	countOf(switches.global, loaded.global, loaded.globalReplaced),
-	switches.global ? warningOf('global') : '',
-	m.prefs_snippets_edit(),
-	() => void edit(ensureGlobalSnippets()),
-	!isDesktop() ? m.unavailable_desktop() : actions ? '' : m.prefs_snippets_global_none(),
-	switches.global,
-	setGlobalSnippetsOn
-)}
+{#if rowShown('snippets-global')}
+	{@render fileRow(
+		'snippets-global',
+		countOf(switches.global, loaded.global, loaded.globalReplaced),
+		switches.global ? warningOf('global') : '',
+		m.prefs_snippets_edit(),
+		() => void edit(ensureGlobalSnippets()),
+		!isDesktop() ? m.unavailable_desktop() : actions ? '' : m.prefs_snippets_global_none(),
+		switches.global,
+		setGlobalSnippetsOn
+	)}
+{/if}
 {#if entryProblems.length}
 	<h3 class="text-muted pt-4 pb-1 text-xs font-semibold tracking-wide uppercase">{m.prefs_snippets_problems()}</h3>
 	<ul class="text-muted space-y-1 py-2 text-xs leading-relaxed">

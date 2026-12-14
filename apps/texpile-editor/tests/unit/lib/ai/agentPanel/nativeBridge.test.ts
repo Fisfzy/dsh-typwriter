@@ -141,7 +141,7 @@ it('reports a missing terminal event as a timeout, not a successful edit', async
 	vi.useFakeTimers();
 	const result = nativeSessionBridge()!.prompt([{ type: 'text', text: 'Edit' }]);
 	event('assistant/message', { message: { content: [{ type: 'text', text: 'Still working' }] } });
-	await vi.advanceTimersByTimeAsync(180000);
+	await vi.advanceTimersByTimeAsync(300000);
 	await expect(result).resolves.toMatchObject({ ok: false, stopReason: 'error' });
 });
 

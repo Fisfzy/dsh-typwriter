@@ -24,6 +24,12 @@
 
 	/** rows under a section heading step in on the LEFT only, keeping the value column aligned */
 	const SUB = 'pl-4';
+
+	// Typwriter inside Orca writes Typst: of the catalog's programs the panel lists the two it runs, and no LaTeX section
+	const LISTED_TOOLS = ['tinymist', 'git'];
+	function listedTools(group: 'latex' | 'typst' | 'general') {
+		return toolsInGroup(group).filter((tool) => LISTED_TOOLS.includes(tool.id));
+	}
 </script>
 
 <div class="border-surface-200-800 flex items-center justify-between gap-3 border-b pt-1 pb-3">
@@ -115,8 +121,8 @@
 	     A group with a single tool (tinymist, git) keeps the full width, so its version line does
 	     not truncate for a column that isn't there. The version rides along truncated when needed
 	     (hover for the full line); the tool's purpose is the row tooltip -->
-	<div class="{SUB} grid gap-x-6 {toolsInGroup(group).length > 1 ? 'grid-cols-2' : 'grid-cols-1'}">
-		{#each toolsInGroup(group) as tool (tool.id)}
+	<div class="{SUB} grid gap-x-6 {listedTools(group).length > 1 ? 'grid-cols-2' : 'grid-cols-1'}">
+		{#each listedTools(group) as tool (tool.id)}
 			{@const hit = probe.probeFor(tool.id)}
 			<!-- tinymist resolves through its own path (configured / PATH / managed), so its row reads
 			     that result rather than the generic probe -->
@@ -155,7 +161,6 @@
 	{/if}
 {/snippet}
 
-{@render toolRows('latex', m.prefs_group_latex())}
 {@render toolRows('typst', m.prefs_group_typst())}
 <!-- no path box per program: the folders above feed PATH for every one of them -->
 {@render toolRows('general', m.prefs_group_vcs())}

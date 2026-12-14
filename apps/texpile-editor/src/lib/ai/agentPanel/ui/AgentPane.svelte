@@ -20,7 +20,14 @@
 	let { width = 420, onStartResize, onResizeByKey, onClose }: Props = $props();
 
 	const blocked = $derived(agentUnavailable());
-	const agentName = $derived(agentSession.agent ? agentLabel(agentSession.agent) : null);
+	// the native session names Orca's agent of the moment (its state's title, or the name Orca's shim pushes in)
+	const agentName = $derived(
+		agentSession.agent
+			? agentSession.agent === 'dsh'
+				? agentSession.name || agentLabel(agentSession.agent)
+				: agentLabel(agentSession.agent)
+			: null
+	);
 </script>
 
 <aside
