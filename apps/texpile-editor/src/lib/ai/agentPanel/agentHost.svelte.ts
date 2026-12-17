@@ -5,6 +5,8 @@ export type AgentHost = {
 	openCompareTab(path: string, compare: { hash: string; subject: string }): void;
 	openFile(path: string): void;
 	writeText(path: string, content: string): Promise<void>;
+	paperText(path: string): string | null;
+	applyPaperProposal(path: string, expected: string, next: string, stillValid: () => boolean): Promise<boolean>;
 	/** the agent reads the files from disk, so what is typed goes there before a turn starts */
 	flushPendingSave(): Promise<void>;
 	/** the reader's selection as a span of the open file's text, given whole; null with none */

@@ -61,6 +61,10 @@ export class LspHost {
     this.gen = 0;
   }
 
+	get running() {
+		return !!this.child;
+	}
+
   #log(line) {
     try {
       this.logger?.write?.(line);
@@ -77,9 +81,7 @@ export class LspHost {
       if (!Array.isArray(arr)) return [];
       // 旧格式是裸 pid 数组；新格式 [{pid, owner}]，owner 是写账本的宿主进程。
       // owner 用来避免多实例（desktop + dsh web + dev-server 共用 ~/.dsh）互相误杀。
-      return arr
-        .map((x) => (Number.isFinite(x) ? { pid: x, owner: null } : x))
-        .filter((x) => x && Number.isFinite(x.pid));
+			return arr.map((x) => (Number.isFinite(x) ? { pid: x, owner: null } : x)).filter((x) => x && Number.isFinite(x.pid));
     } catch {
       return [];
     }
@@ -400,7 +402,8 @@ export class LspHost {
         /* ignore */
       }
       // spawn 还没完成时 kill 可能落空：等 spawn 事件再补一刀
-      if (!child.pid) child.once('spawn', () => {
+			if (!child.pid)
+				child.once('spawn', () => {
         try {
           child.kill('SIGKILL');
         } catch {
