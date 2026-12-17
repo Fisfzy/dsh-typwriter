@@ -1059,8 +1059,8 @@
       // 形状必须与 AgentModelList 一致：{ ok: true, models: [...] }
       return Promise.resolve({ ok: true, models: [] });
     },
-    run: function (id, prompt, system, agent) {
-      return invoke('agent:run', { id: id, prompt: prompt, system: system, agent: agent });
+    run: function (id, prompt, system, agent, model) {
+      return invoke('agent:run', { id: id, prompt: prompt, system: system, agent: agent, model: model || null });
     },
     cancel: function (id) {
       send('agent:cancel', [id]);

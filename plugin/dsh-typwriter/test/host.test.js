@@ -256,6 +256,7 @@ describe('ACP HTTP MCP registration', () => {
 			url: 'http://127.0.0.1:43210/mcp',
 			headers: [{ name: 'Authorization', value: 'Bearer test-token' }]
 		};
+		const configOptions = [{ id: 'model', name: 'Model' }];
 		const requests = [];
 		const spawn = () => {
 			const child = new EventEmitter();
@@ -265,8 +266,9 @@ describe('ACP HTTP MCP registration', () => {
 				write(chunk, _encoding, callback) {
 					const request = JSON.parse(chunk.toString());
 					requests.push(request);
-					const result =
-						request.method === 'initialize' ? { agentCapabilities: { mcpCapabilities: { http: true } } } : { sessionId: 'mock-session' };
+					const result = request.method === 'initialize'
+						? { agentCapabilities: { mcpCapabilities: { http: true } } }
+						: { sessionId: 'mock-session', configOptions };
 					child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\n');
 					callback();
 				}
@@ -288,5 +290,6 @@ describe('ACP HTTP MCP registration', () => {
 		assert.deepEqual(await host.start(), { ok: true, agent: 'dsh' });
 		const newSession = requests.find((request) => request.method === 'session/new');
 		assert.deepEqual(newSession?.params.mcpServers, [mcpServer]);
+		assert.deepEqual(host.configOptions, configOptions);
 	});
 });

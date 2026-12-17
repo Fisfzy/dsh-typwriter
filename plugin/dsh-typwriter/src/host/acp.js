@@ -65,6 +65,7 @@ export class AcpHost {
     this.cwd = null;
     this.starting = null;
     this.supportsHttpMcp = false;
+    this.configOptions = [];
   }
 
   async #mcpServers() {
@@ -309,6 +310,7 @@ export class AcpHost {
       const res = await this.#request('session/new', { cwd, mcpServers }, 60000);
       this.sessionId = res?.sessionId ?? null;
       if (!this.sessionId) throw new Error('session/new 未返回 sessionId');
+      this.configOptions = Array.isArray(res?.configOptions) ? res.configOptions : [];
       this.emit('acp:event', {
         type: 'state',
         state: 'ready',
@@ -367,16 +369,48 @@ export class AcpHost {
   }
 
   async setConfig(configId, value) {
-    if (!this.sessionId) return;
+    if (!this.sessionId) return false;
     try {
       await this.#request('session/set_config_option', {
         sessionId: this.sessionId,
         configId,
         value
       });
+      return true;
     } catch {
-      /* 不支持就静默 */
+      return false;
     }
+  }
+
+  async setModel(selection) {
+    const provider = String(selection?.provider || '');
+    const model = String(selection?.model || '');
+    if (!provider || !model) return false;
+    const candidates = [`${provider}/${model}`, `${provider}::${model}`, model, JSON.stringify([provider, model])];
+    const optionFor = (term) => this.configOptions.find((o) => o && new RegExp(term, 'i').test(`${o.id || ''} ${o.name || ''}`));
+    const optionValues = (options) => {
+      const values = [];
+      for (const option of Array.isArray(options) ? options : []) {
+        if (typeof option === 'string') values.push(option);
+        else {
+          if (typeof option?.value === 'string') values.push(option.value);
+          if (Array.isArray(option?.options)) values.push(...optionValues(option.options));
+        }
+      }
+      return values;
+    };
+    const modelOption = optionFor('model');
+    const providerOption = optionFor('provider');
+    if (!modelOption) return false;
+    const values = optionValues(modelOption.options);
+    const modelValue = candidates.find((candidate) => values.includes(candidate))
+      || values.find((candidate) => candidate === model || candidate.endsWith(`/${model}`));
+    if (!modelValue) return false;
+    if (providerOption) {
+      const providerValues = optionValues(providerOption.options);
+      if (!providerValues.includes(provider) || !(await this.setConfig(String(providerOption.id), provider))) return false;
+    }
+    return this.setConfig(String(modelOption.id), modelValue);
   }
 
   async chats() {
