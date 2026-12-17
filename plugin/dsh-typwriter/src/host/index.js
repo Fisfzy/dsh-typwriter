@@ -27,6 +27,13 @@ export const name = 'dsh-typwriter';
 
 const BASE = '/typwriter';
 
+/** 兼容旧版 DSH；新版由 WebServer 的 auth 配置执行认证。 */
+function requestRejection(ctx, req) {
+	const connection = ctx.get('connection');
+	if (typeof connection?.requestRejection !== 'function') return null;
+	return connection.requestRejection({ headers: req.headers });
+}
+
 /** 只取基名、去掉非法字符、强制 .pdf：面板传来的 defaultName 可能是任意路径 */
 function sanitizePdfName(raw) {
   const base = String(raw || '')
@@ -37,13 +44,6 @@ function sanitizePdfName(raw) {
     .slice(0, 120);
   const name = base && base !== '.pdf' ? base : 'document';
   return /\.pdf$/i.test(name) ? name : `${name}.pdf`;
-}
-
-/** 插件路由绕过 DSH 的 /api 信任栅栏，必须自己校验 */
-function requestRejection(ctx, req) {
-  const connection = ctx.get('connection');
-  if (typeof connection?.requestRejection !== 'function') return 403;
-  return connection.requestRejection({ headers: req.headers });
 }
 
 export default {
@@ -248,7 +248,9 @@ export default {
         });
         res.write(': typwriter events\n\n');
         clients.add(res);
-        logger.write(`[sse] client+ count=${clients.size} origin=${String(req.headers.origin || '')} ua=${String(req.headers['user-agent'] || '').slice(0, 50)}`);
+				logger.write(
+					`[sse] client+ count=${clients.size} origin=${String(req.headers.origin || '')} ua=${String(req.headers['user-agent'] || '').slice(0, 50)}`
+				);
         // 补发连接建立前缓存的下发
         if (pendingFrames.length) {
           const buffered = pendingFrames.splice(0, pendingFrames.length);
@@ -359,6 +361,7 @@ export default {
         ctx.webServer.register({
           kind: 'prefix',
           path: BASE,
+					auth: 'required',
           handler: async (req, res) => {
             try {
               const rejection = requestRejection(ctx, req);
@@ -382,7 +385,9 @@ export default {
     // 构建产物里的资源路径已全部改基相对（见 reports/build-patches.md），
     // 不再需要在站点根注册 /theme-init.js、/themes、/favicon.svg。
 
-    ctx.effect(() => () => {
+		ctx.effect(
+			() => () => {
+				dispatch.dispose?.();
       terminals.killAll();
       lsp.stop();
       acp.close();
@@ -396,7 +401,9 @@ export default {
         }
       }
       clients.clear();
-    }, 'dsh-typwriter: teardown');
+			},
+			'dsh-typwriter: teardown'
+		);
 
     // 启动自检：把缺失的构建产物说清楚，而不是等用户在浏览器里看白屏
     if (!existsSync(join(APP_DIR, 'index.html'))) {
