@@ -1,6 +1,6 @@
 // dsh-typwriter host 半片：把 Texpile 的渲染端 SPA 挂在 /typwriter 下，
 // 并提供它需要的 bridge（RPC / 原始字节 / SSE / 终端）。
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +16,15 @@ import { PreviewPageServer } from './previewServer.js';
 import { createLogger } from './log.js';
 import { WorkspaceWatcher } from './watch.js';
 import { hostBuild, hostStale } from './host-build.js';
+import { TypwriterMcpServer } from './mcp-tools.js';
+import { userToolDirs } from './programs.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(HERE, '..', '..');
 const APP_DIR = join(PLUGIN_ROOT, 'app');
 const BIN_DIR = join(PLUGIN_ROOT, 'bin');
 const SHIM_FILE = join(PLUGIN_ROOT, 'src', 'browser', 'shim.js');
+const PLUGIN_VERSION = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8')).version || '0.0.0';
 
 export const name = 'dsh-typwriter';
 
@@ -76,10 +79,11 @@ export default {
       }
     };
 
-    const terminals = new Terminals(emit, BIN_DIR);
+    const getToolDirs = () => userToolDirs(store.state?.settings);
+    const terminals = new Terminals(emit, BIN_DIR, getToolDirs);
     // 外部改动（Agent / 其他编辑器写文件）→ 通知渲染端刷新树与缓冲区
     const watcher = new WorkspaceWatcher(emit, logger);
-    const lsp = new LspHost(BIN_DIR, emit, logger, join(dshHome(), 'typwriter', 'lsp-children.json'));
+    const lsp = new LspHost(BIN_DIR, emit, logger, join(dshHome(), 'typwriter', 'lsp-children.json'), getToolDirs);
     // ACP：在 Texpile 面板里跑 DSH。工作区优先用设置里的 acpWorkspace，否则用当前论文目录
     const acpWorkspace = () => {
       const s = store.state?.settings || {};
@@ -91,11 +95,14 @@ export default {
       const legacy = typeof s.acpWorkspace === 'string' ? s.acpWorkspace.trim() : '';
       return legacy || null;
     };
+    let mcpServer = null;
     const acp = new AcpHost(emit, {
       binDir: BIN_DIR,
       command: 'dsh',
       argsFor: () => ['--profile', 'acp'],
       workspace: () => acpWorkspace() || store.state?.activeRoot || null,
+      getExtraDirs: getToolDirs,
+      mcpServer: () => mcpServer?.connection(),
       // 关掉「继承宿主插件」时，用一个独立的 DSH 家目录：插件更干净、启动更快，
       // 但那里必须有 API key（否则模型调用会报 no API key）。
       env: () => {
@@ -144,8 +151,17 @@ export default {
       pickDirectory,
       logger,
       watcher,
+      getExtraDirs: getToolDirs,
       // 下载安装器的进度/结果走同一条 SSE（面板用 window.texpileTypst.onTinymist* 订阅）
       emit
+    });
+    mcpServer = new TypwriterMcpServer({
+      store,
+      compiler: dispatch.typstCompiler,
+      binDir: BIN_DIR,
+      getExtraDirs: getToolDirs,
+      logger,
+      version: PLUGIN_VERSION
     });
 
     // 工作区围栏：只有已打开（activeRoot）或本次 claim 过的目录可以读字节
@@ -386,6 +402,7 @@ export default {
       terminals.killAll();
       lsp.stop();
       acp.close();
+      void mcpServer?.close();
       previewServer.close();
       watcher.stop();
       for (const res of clients) {

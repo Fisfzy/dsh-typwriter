@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join, relative } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
+import { after, describe, it } from 'node:test';
+import { buildToolEnv, findExecutable, findTinymist, resolveToolDirs } from '../src/host/programs.js';
+import { AcpHost } from '../src/host/acp.js';
+import { parseToolVersion, TypwriterMcpServer } from '../src/host/mcp-tools.js';
+import { verifyArchiveSha256 } from '../src/host/tinymist.js';
+import { TypstProjectCompiler } from '../src/host/typst-compile.js';
+
+async function tempDir(prefix) {
+	return mkdtemp(join(tmpdir(), prefix));
+}
+
+function executableName(name) {
+	return process.platform === 'win32' ? `${name}.exe` : name;
+}
+
+async function touchExecutable(dir, name) {
+	await mkdir(dir, { recursive: true });
+	const file = join(dir, executableName(name));
+	await writeFile(file, 'test');
+	return file;
+}
+
+async function requestMcp(config, method, params = {}, id = 1, extraHeaders = {}) {
+	const response = await fetch(config.url, {
+		method: 'POST',
+		headers: {
+			...Object.fromEntries(config.headers.map((header) => [header.name, header.value])),
+			'content-type': 'application/json',
+			...extraHeaders
+		},
+		body: JSON.stringify({ jsonrpc: '2.0', id, method, params })
+	});
+	const body = response.status === 202 ? null : await response.json();
+	return { response, body };
+}
+
+describe('tool version parsing', () => {
+	it('extracts tinymist versions from its multiline version output', () => {
+		assert.equal(parseToolVersion('tinymist\nBuild Git Describe: v0.15.12\nTypst Version: 0.15.1'), '0.15.12');
+		assert.equal(parseToolVersion('typst 0.15.1 (9dfd3a08)'), 'typst 0.15.1 (9dfd3a08)');
+	});
+});
+
+describe('toolchain resolution', () => {
+	it('prefers configured, managed, bundled, then PATH directories', async (t) => {
+		const root = await tempDir('typwriter-tools-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const user = join(root, 'user');
+		const managed = join(root, 'managed');
+		const bundled = join(root, 'bundled');
+		const system = join(root, 'system');
+		const env = { Path: system };
+		const userTool = await touchExecutable(user, 'typst');
+		await touchExecutable(managed, 'typst');
+		await touchExecutable(bundled, 'typst');
+		await touchExecutable(system, 'typst');
+		await touchExecutable(user, 'tinymist');
+
+		assert.equal(findExecutable('typst', { extraDirs: [user], binDir: managed, pluginBin: bundled, env }), userTool);
+		assert.equal(findTinymist(managed, false, [user], { pluginBin: bundled, env })?.source, 'user');
+		assert.deepEqual(resolveToolDirs({ extraDirs: [user], binDir: managed, pluginBin: bundled, env }), [user, managed, bundled, system]);
+	});
+
+	it('builds child PATH without mutating the inherited environment', async (t) => {
+		const root = await tempDir('typwriter-path-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const user = join(root, 'user');
+		const managed = join(root, 'managed');
+		const system = join(root, 'system');
+		for (const dir of [user, managed, system]) await mkdir(dir, { recursive: true });
+		const env = { Path: system, KEEP: 'value' };
+		const child = buildToolEnv({ extraDirs: [user], binDir: managed, windowsDirs: [system], env, pluginBin: join(root, 'missing') });
+		assert.equal(child.PATH, [user, managed, system].join(delimiter));
+		assert.equal(child.Path, undefined);
+		assert.equal(child.KEEP, 'value');
+		assert.equal(env.Path, system);
+	});
+});
+
+describe('tinymist archive verification', () => {
+	it('accepts the pinned digest and deletes a mismatched archive', async (t) => {
+		const root = await tempDir('typwriter-checksum-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const archive = join(root, 'asset.zip');
+		await writeFile(archive, 'verified archive');
+		const good = '040a1170825ade3ff37b189dd280153ecfafb99ee929d1cbebb40fe135afdf26';
+		await verifyArchiveSha256(archive, 'asset.zip', { 'asset.zip': good });
+		await assert.rejects(verifyArchiveSha256(archive, 'asset.zip', { 'asset.zip': '0'.repeat(64) }), { reason: 'checksum' });
+		await assert.rejects(stat(archive), { code: 'ENOENT' });
+	});
+});
+
+describe('confined shared compiler', () => {
+	it('rejects an output or source path that escapes the project root', async (t) => {
+		const root = await tempDir('typwriter-compiler-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const main = join(root, 'main.typ');
+		await writeFile(main, '= Title');
+		const compiler = new TypstProjectCompiler({ binDir: join(root, 'bin'), logger: null, store: null });
+		const rootReal = await realpath(root);
+
+		const validSource = await compiler.compile(root, {
+			saved: main,
+			mainOverride: await realpath(main),
+			outputOverride: join(rootReal, 'output.pdf'),
+			confinePaths: true,
+			ignoreProjectConfig: true
+		});
+		assert.ok(validSource.ok || validSource.error === 'unsupported');
+
+		const savedSource = await compiler.compile(root, {
+			saved: main,
+			outputOverride: join(rootReal, 'saved-output.pdf'),
+			confinePaths: true,
+			ignoreProjectConfig: true
+		});
+		assert.ok(savedSource.ok || savedSource.error === 'unsupported');
+
+		const outputEscape = await compiler.compile(root, {
+			saved: main,
+			mainOverride: main,
+			outputOverride: join(root, '..', 'outside.pdf'),
+			confinePaths: true,
+			ignoreProjectConfig: true
+		});
+		assert.equal(outputEscape.error, 'compile-failed');
+		assert.match(outputEscape.detail, /Output path must stay inside/);
+
+		const sourceEscape = await compiler.compile(root, {
+			saved: main,
+			mainOverride: join(root, '..', 'outside.typ'),
+			outputOverride: join(root, 'output.pdf'),
+			confinePaths: true,
+			ignoreProjectConfig: true
+		});
+		assert.equal(sourceEscape.error, 'compile-failed');
+		assert.match(sourceEscape.detail, /Input path must stay inside/);
+	});
+});
+
+describe('authenticated Typwriter MCP endpoint', () => {
+	const servers = [];
+	after(async () => Promise.all(servers.map((server) => server.close())));
+
+	it('limits tools to the active workspace and returns outline data', async (t) => {
+		const root = await tempDir('typwriter-mcp-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		await writeFile(join(root, 'main.typ'), '= Intro <intro>\n@cite\n#figure(image("x.png"))\n```\n= ignored\n```');
+		const server = new TypwriterMcpServer({
+			store: { getActiveRoot: async () => root },
+			compiler: { compile: async () => ({ ok: true }) },
+			binDir: join(root, 'bin')
+		});
+		servers.push(server);
+		const config = await server.connection();
+
+		const denied = await fetch(config.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+		assert.equal(denied.status, 401);
+		const tools = await requestMcp(config, 'tools/list');
+		assert.deepEqual(
+			tools.body.result.tools.map((tool) => tool.name),
+			['typwriter_status', 'typwriter_compile', 'typwriter_export', 'typwriter_outline']
+		);
+		const outline = await requestMcp(config, 'tools/call', { name: 'typwriter_outline', arguments: { file_path: 'main.typ' } });
+		const value = JSON.parse(outline.body.result.content[0].text);
+		assert.equal(relative(await realpath(root), value.file), 'main.typ');
+		assert.deepEqual(
+			value.headings.map(({ title }) => title),
+			['Intro']
+		);
+		assert.deepEqual(value.labels, [{ line: 1, label: 'intro' }]);
+		assert.deepEqual(value.citations, ['cite']);
+		assert.equal(value.figures.length, 1);
+
+		const escaped = await requestMcp(config, 'tools/call', { name: 'typwriter_outline', arguments: { file_path: '../outside.typ' } });
+		assert.equal(escaped.body.result.isError, true);
+		assert.match(escaped.body.result.content[0].text, /inside the active Typwriter workspace/);
+		const wrongOrigin = await requestMcp(config, 'ping', {}, 2, { origin: 'https://invalid.example' });
+		assert.equal(wrongOrigin.response.status, 403);
+	});
+
+	it('passes a validated, confined compile request to the shared compiler', async (t) => {
+		const root = await tempDir('typwriter-mcp-compile-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		await writeFile(join(root, 'main.typ'), '= Title');
+		await mkdir(join(root, '.texpile'));
+		await writeFile(join(root, '.texpile', 'config.json'), JSON.stringify({ main: 'main.typ', outputs: { pdf: 'build/final.pdf' } }));
+		let compileArgs;
+		const server = new TypwriterMcpServer({
+			store: { getActiveRoot: async () => root },
+			compiler: {
+				compile: async (_root, args) => {
+					compileArgs = args;
+					return { ok: true };
+				}
+			},
+			binDir: join(root, 'bin')
+		});
+		servers.push(server);
+		const config = await server.connection();
+		const result = await requestMcp(config, 'tools/call', { name: 'typwriter_compile', arguments: {} });
+		assert.equal(JSON.parse(result.body.result.content[0].text).ok, true);
+		assert.equal(compileArgs.confinePaths, true);
+		assert.equal(compileArgs.ignoreProjectConfig, true);
+		const rootReal = await realpath(root);
+		assert.equal(compileArgs.mainOverride, join(rootReal, 'main.typ'));
+		assert.equal(compileArgs.outputOverride, join(rootReal, 'build', 'final.pdf'));
+
+		await writeFile(join(root, '.texpile', 'config.json'), JSON.stringify({ outputs: { pdf: '../outside.pdf' } }));
+		const escaped = await requestMcp(config, 'tools/call', { name: 'typwriter_compile', arguments: {} });
+		assert.equal(escaped.body.result.isError, true);
+		assert.match(escaped.body.result.content[0].text, /inside the active Typwriter workspace/);
+	});
+
+	it('reports no active workspace instead of inspecting the host process directory', async () => {
+		const server = new TypwriterMcpServer({
+			store: { getActiveRoot: async () => null },
+			compiler: { compile: async () => ({ ok: true }) },
+			binDir: null
+		});
+		servers.push(server);
+		const config = await server.connection();
+		const status = await requestMcp(config, 'tools/call', { name: 'typwriter_status', arguments: {} });
+		const value = JSON.parse(status.body.result.content[0].text);
+		assert.equal(value.active_root, null);
+		assert.equal(value.inspected_root, null);
+		assert.deepEqual(value.typ_files, []);
+	});
+});
+
+describe('ACP HTTP MCP registration', () => {
+	it('passes the authenticated Typwriter server to session/new when HTTP MCP is supported', async (t) => {
+		const root = await tempDir('typwriter-acp-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const mcpServer = {
+			type: 'http',
+			name: 'typwriter',
+			url: 'http://127.0.0.1:43210/mcp',
+			headers: [{ name: 'Authorization', value: 'Bearer test-token' }]
+		};
+		const requests = [];
+		const spawn = () => {
+			const child = new EventEmitter();
+			child.stdout = new PassThrough();
+			child.stderr = new PassThrough();
+			child.stdin = new Writable({
+				write(chunk, _encoding, callback) {
+					const request = JSON.parse(chunk.toString());
+					requests.push(request);
+					const result =
+						request.method === 'initialize' ? { agentCapabilities: { mcpCapabilities: { http: true } } } : { sessionId: 'mock-session' };
+					child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\n');
+					callback();
+				}
+			});
+			child.kill = () => {
+				child.emit('close', 0);
+				return true;
+			};
+			return child;
+		};
+		const host = new AcpHost(() => {}, {
+			spawn,
+			workspace: () => root,
+			mcpServer: async () => mcpServer
+		});
+		host.detect = () => ({ dsh: true });
+		t.after(() => host.close());
+
+		assert.deepEqual(await host.start(), { ok: true, agent: 'dsh' });
+		const newSession = requests.find((request) => request.method === 'session/new');
+		assert.deepEqual(newSession?.params.mcpServers, [mcpServer]);
+	});
+});

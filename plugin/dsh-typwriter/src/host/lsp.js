@@ -14,7 +14,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { findTinymist, toolEnv } from './programs.js';
+import { extraDirsOf, findTinymist, toolEnv } from './programs.js';
 
 const FRAME_HEADER = /Content-Length:\s*(\d+)/i;
 /** 超过这个长度的客户端消息不再尝试解析（正常 LSP 消息远小于它） */
@@ -30,13 +30,14 @@ export class LspHost {
    * @param emit   (channel, payload) => void  单向下发
    * @param logger 可选：{ write(line) } 宿主持久日志
    */
-  constructor(binDir, emit, logger, pidFile) {
+  constructor(binDir, emit, logger, pidFile, getExtraDirs = () => []) {
     this.binDir = binDir;
     this.emit = emit;
     this.logger = logger;
     /** 孤儿清理账本：宿主代际更替（进程被杀/重启）后，旧 LSP 子进程会成为无主孤儿——
      *  编辑器重连只会开新进程，孤儿继续吃内存并让状态排查混乱。构造时按账本收割。 */
     this.pidFile = pidFile ?? null;
+    this.getExtraDirs = getExtraDirs;
     this.#reapOrphans();
     this.child = null;
     this.root = null;
@@ -156,7 +157,7 @@ export class LspHost {
   }
 
   #exe() {
-    return findTinymist(this.binDir)?.command ?? 'tinymist';
+    return findTinymist(this.binDir, false, extraDirsOf(this.getExtraDirs))?.command ?? 'tinymist';
   }
 
   #env() {
@@ -165,7 +166,7 @@ export class LspHost {
       join(sysRoot, 'System32'),
       join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0')
     ] : [];
-    return toolEnv(this.binDir, sysDirs);
+    return toolEnv(this.binDir, sysDirs, extraDirsOf(this.getExtraDirs));
   }
 
   /** 起一个 server；同一根目录且进程活着就复用（不重启）。
