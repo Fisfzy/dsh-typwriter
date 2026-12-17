@@ -27,6 +27,7 @@
 	import InvertColorsItem from '$lib/preview/invertColors/InvertColorsItem.svelte';
 	import { pagesInverted } from '$lib/preview/invertColors/pagesInverted';
 	import AgentCanvas from './agentCanvas/AgentCanvas.svelte';
+	import { canProposePaperEdit } from './agentCanvas/agentCanvasTurn';
 	import { agentCanvas } from './agentCanvas/agentCanvasState.svelte';
 	import { resolvedMode, themeEpoch } from '$lib/theme';
 	import { settings, updateSettings } from '$lib/settings';
@@ -460,8 +461,8 @@
 		<button
 			aria-pressed={agentCanvas.armed}
 			onclick={() => (agentCanvas.armed = !agentCanvas.armed)}
-			disabled={!frameUrl || !pageRendered}
-			use:tip={'圈选让 AI 修改'}
+			disabled={!frameUrl || !pageRendered || !canProposePaperEdit()}
+			use:tip={canProposePaperEdit() ? '圈选让 AI 修改' : '当前工作区不支持 AGENT 修改建议'}
 			aria-label="圈选让 AI 修改"
 		>
 			<SquareDashedMousePointer size={16} />

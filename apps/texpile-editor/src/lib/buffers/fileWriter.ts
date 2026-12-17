@@ -1,6 +1,8 @@
 // the buffers' writer by absolute path, for the workspace; a guest has no disk, so it does nothing there
-import type { Eol } from '$lib/workspace/edits/lineEndings';
+import { toLf, type Eol } from '$lib/workspace/edits/lineEndings';
+import { decodeEditableText } from '$lib/files/service/textLimit';
 import type { TextBuffers } from './textBuffers';
+import { REVIEWED_EDIT_ORIGIN } from './fileUndo';
 
 export type FileWriterDeps = {
 	getLoadedPath(): string | null;
@@ -84,6 +86,32 @@ export class FileWriter {
 	textOf(path: string): string | null {
 		const t = this.target(path);
 		return t ? (t.files.text(t.rel)?.toString() ?? null) : null;
+	}
+
+	/** Accept a reviewed edit as one ordinary undoable buffer edit, never a forced disk write. */
+	async replaceIfUnchanged(path: string, expected: string, next: string, stillValid: () => boolean): Promise<boolean> {
+		const files = this.files;
+		const rel = files ? this.deps.keyOf(path) : null;
+		if (!files || !rel) return false;
+		const buffer = files.text(rel) ?? (await files.ensure(rel));
+		if (!buffer) return false;
+		const baseline = files.baselineOf(rel);
+		const raw = await files.fs.readBytes(files.abs(rel)).then(decodeEditableText, () => null);
+		if (
+			raw === null ||
+			toLf(raw) !== baseline ||
+			files.baselineOf(rel) !== baseline ||
+			!stillValid() ||
+			this.files !== files ||
+			this.deps.keyOf(path) !== rel
+		)
+			return false;
+		if (files.text(rel) !== buffer || buffer.toString() !== expected || files.conflictedFiles.includes(rel)) return false;
+		const undo = files.undoOf(rel);
+		undo?.stopCapturing();
+		files.fold(rel, next, expected, REVIEWED_EDIT_ORIGIN);
+		undo?.stopCapturing();
+		return true;
 	}
 
 	isDirty(path: string): boolean {
