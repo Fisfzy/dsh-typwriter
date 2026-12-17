@@ -59,7 +59,11 @@ export async function updateSessionModel(options: {
 		if (options.selectSessionModel && options.sessionId) {
 			if (options.launched) return (await api.setModel(next))?.current ?? next;
 			const selected = (await options.selectSessionModel(options.sessionId, options.patch))?.selected ?? next;
-			setSessionLaunchModel(options.sessionId, selected);
+			setSessionLaunchModel(options.sessionId, {
+				agent: selected.provider,
+				model: selected.model,
+				reasoningEffort: selected.reasoningEffort
+			});
 			return selected;
 		}
 		return (await api.setModel(options.patch))?.current;
