@@ -25,7 +25,9 @@ if (typeof window !== 'undefined') {
 	window.addEventListener('message', (event) => {
 		if (event.source !== window.parent) return;
 		const notice = event.data as { type?: string } | null;
-		if (notice?.type === 'typwriter:host-hidden') void agentHost.current?.flushPendingSave();
+		if (notice?.type === 'typwriter:host-hidden') {
+			void agentHost.current?.flushPendingSave();
+		}
 	});
 }
 

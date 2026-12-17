@@ -38,8 +38,7 @@ function mountAfterRoot(node, anchor, doc) {
  */
 export function createResidentFrame({ src, title = 'Typwriter', anchor, win = window, doc = document }) {
   const clip = doc.createElement('div');
-  clip.style.cssText =
-    'position:fixed;overflow:hidden;border:0;margin:0;padding:0;background:transparent;display:none;';
+	clip.style.cssText = 'position:fixed;overflow:hidden;border:0;margin:0;padding:0;background:transparent;display:none;';
 
   const frame = doc.createElement('iframe');
   frame.src = src;
@@ -64,7 +63,8 @@ export function createResidentFrame({ src, title = 'Typwriter', anchor, win = wi
     lastHeight: 0,
     frozen: false,
     pointerDown: false,
-    unfreezeTimer: 0
+		unfreezeTimer: 0,
+		destroyed: false
   };
 
   function clearUnfreezeTimer() {
@@ -128,6 +128,11 @@ export function createResidentFrame({ src, title = 'Typwriter', anchor, win = wi
       state.clip.style.display = 'block';
       state.lastWidth = rect.width;
       state.lastHeight = rect.height;
+			try {
+				state.frame.contentWindow?.postMessage({ type: 'typwriter:host-visible' }, win.location.origin);
+			} catch {
+				/* cross-origin or already destroyed */
+			}
     }
 
     state.clip.style.left = `${rect.left}px`;
@@ -137,8 +142,7 @@ export function createResidentFrame({ src, title = 'Typwriter', anchor, win = wi
 
     if (!wasVisible) return;
 
-    const resized =
-      Math.abs(rect.width - state.lastWidth) >= 1 || Math.abs(rect.height - state.lastHeight) >= 1;
+		const resized = Math.abs(rect.width - state.lastWidth) >= 1 || Math.abs(rect.height - state.lastHeight) >= 1;
     if (resized) {
       freezeToLastSize();
       scheduleUnfreeze();
@@ -186,6 +190,7 @@ export function createResidentFrame({ src, title = 'Typwriter', anchor, win = wi
     state.observer?.observe(el);
     scheduleSync();
     return () => {
+			if (state.destroyed) return;
       state.observer?.unobserve(el);
       state.anchors.delete(el);
       scheduleSync();
@@ -193,6 +198,8 @@ export function createResidentFrame({ src, title = 'Typwriter', anchor, win = wi
   }
 
   function destroy() {
+		if (state.destroyed) return;
+		state.destroyed = true;
     clearUnfreezeTimer();
     if (state.raf) win.cancelAnimationFrame(state.raf);
     state.observer?.disconnect();
