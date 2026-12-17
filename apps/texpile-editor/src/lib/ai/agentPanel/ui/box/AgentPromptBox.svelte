@@ -123,12 +123,24 @@
 	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] } | null>(null);
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
 	const currentChat = $derived.by(() => agentSession.chats.find((chat) => chat.id === agentSession.chat));
+	async function loadAgentModelInfo(current?: ModelSel): Promise<boolean> {
+		const load = (
+			window as unknown as {
+				texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] }> };
+			}
+		).texpileAgent?.modelInfo;
+		if (!load) return false;
+		const result = await load().catch(() => null);
+		if (!result || !Array.isArray(result.models)) return false;
+		modelData = { ...result, current: current ?? result.current };
+		return true;
+	}
 
 	$effect(() => {
 		if (nativeSession?.modelCatalog) {
 			void nativeSession
 				.modelCatalog()
-				.then((c) => {
+				.then(async (c) => {
 					const models: ModelEntry[] = [];
 					for (const g of c.groups ?? []) {
 						for (const m of g.models ?? []) {
@@ -141,22 +153,17 @@
 							});
 						}
 					}
-					modelData = { models, current: c.default ?? { provider: null, model: null, reasoningEffort: null }, efforts: [] };
+					const current = c.default ?? { provider: null, model: null, reasoningEffort: null };
+					if (models.length) {
+						modelData = { models, current, efforts: [] };
+						return;
+					}
+					if (!(await loadAgentModelInfo(current))) modelData = { models, current, efforts: [] };
 				})
-				.catch(() => {});
+				.catch(() => void loadAgentModelInfo());
 			return;
 		}
-		void (
-			window as unknown as {
-				texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] }> };
-			}
-		).texpileAgent
-			?.modelInfo?.()
-			.then(
-				(r) =>
-					(modelData = r && r.models ? r : { models: [], current: { provider: null, model: null, reasoningEffort: null }, efforts: [] })
-			)
-			.catch(() => {});
+		void loadAgentModelInfo();
 	});
 	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
 		if (!modelData) return;

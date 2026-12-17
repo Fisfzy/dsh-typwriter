@@ -363,21 +363,28 @@ export class AcpHost {
     const provider = String(selection?.provider || '');
     const model = String(selection?.model || '');
     if (!provider || !model) return false;
-    const candidates = [`${provider}/${model}`, `${provider}::${model}`, model];
+    const candidates = [`${provider}/${model}`, `${provider}::${model}`, model, JSON.stringify([provider, model])];
     const optionFor = (term) => this.configOptions.find((o) => o && new RegExp(term, 'i').test(`${o.id || ''} ${o.name || ''}`));
+    const optionValues = (options) => {
+      const values = [];
+      for (const option of Array.isArray(options) ? options : []) {
+        if (typeof option === 'string') values.push(option);
+        else {
+          if (typeof option?.value === 'string') values.push(option.value);
+          if (Array.isArray(option?.options)) values.push(...optionValues(option.options));
+        }
+      }
+      return values;
+    };
     const modelOption = optionFor('model');
     const providerOption = optionFor('provider');
     if (!modelOption) return false;
-    const values = (Array.isArray(modelOption.options) ? modelOption.options : [])
-      .map((o) => (typeof o === 'string' ? o : o?.value))
-      .filter((v) => typeof v === 'string');
+    const values = optionValues(modelOption.options);
     const modelValue = candidates.find((candidate) => values.includes(candidate))
       || values.find((candidate) => candidate === model || candidate.endsWith(`/${model}`));
     if (!modelValue) return false;
     if (providerOption) {
-      const providerValues = (Array.isArray(providerOption.options) ? providerOption.options : [])
-        .map((o) => (typeof o === 'string' ? o : o?.value))
-        .filter((v) => typeof v === 'string');
+      const providerValues = optionValues(providerOption.options);
       if (!providerValues.includes(provider) || !(await this.setConfig(String(providerOption.id), provider))) return false;
     }
     return this.setConfig(String(modelOption.id), modelValue);
