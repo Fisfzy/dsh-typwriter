@@ -8,6 +8,7 @@ import { after, describe, it } from 'node:test';
 import { buildToolEnv, findExecutable, findTinymist, resolveToolDirs } from '../src/host/programs.js';
 import { AcpHost } from '../src/host/acp.js';
 import { parseToolVersion, TypwriterMcpServer } from '../src/host/mcp-tools.js';
+import { createDispatch } from '../src/host/rpc.js';
 import { verifyArchiveSha256 } from '../src/host/tinymist.js';
 import { TypstProjectCompiler } from '../src/host/typst-compile.js';
 
@@ -80,6 +81,17 @@ describe('toolchain resolution', () => {
 		assert.equal(child.Path, undefined);
 		assert.equal(child.KEEP, 'value');
 		assert.equal(env.Path, system);
+	});
+});
+
+describe('RPC toolchain handlers', () => {
+	it('resolves tools when dispatch is created without a store', async (t) => {
+		const root = await tempDir('typwriter-rpc-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const dispatch = createDispatch({ binDir: root });
+
+		assert.equal(await dispatch.call('typst:resolve', []), null);
+		assert.ok(Array.isArray(await dispatch.call('toolchain:probe', [{ refresh: true }])));
 	});
 });
 
