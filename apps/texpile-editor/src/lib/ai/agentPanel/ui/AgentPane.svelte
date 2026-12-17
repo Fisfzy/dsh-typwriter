@@ -20,11 +20,11 @@
 	let { width = 420, onStartResize, onResizeByKey, onClose }: Props = $props();
 
 	const blocked = $derived(agentUnavailable());
-	const title = $derived(agentSession.agent ? agentLabel(agentSession.agent) : 'AGENT 对话');
+	const agentName = $derived(agentSession.agent ? agentLabel(agentSession.agent) : null);
 </script>
 
 <aside
-	class="bg-surface-50-950 relative flex min-h-0 min-w-0 flex-col border-l"
+	class="border-surface-200-800 bg-surface-50-950 relative flex min-h-0 min-w-0 flex-col border-l"
 	style="grid-column: 4; grid-row: 2; width: {width}px"
 	aria-label="AGENT 对话"
 >
@@ -39,13 +39,16 @@
 		onmousedown={onStartResize}
 		onkeydown={onResizeByKey}
 	></div>
-	<header class="border-surface-200-800 flex shrink-0 items-center gap-2 border-b px-2 py-1">
-		<Bot class="size-4 opacity-70" />
-		<span class="truncate text-xs font-medium">{title}</span>
-		{#if agentSession.history && agentSession.chats.length}
-			<span class="text-muted shrink-0 text-[10px]">{agentSession.chats.length}</span>
-		{/if}
-		<span class="flex-1"></span>
+	<header class="border-surface-200-800 bg-surface-100-900 flex shrink-0 items-center gap-2 border-b px-3 py-2">
+		<span class="bg-primary-tint text-primary-ink grid size-8 shrink-0 place-items-center rounded-lg">
+			<Bot class="size-4" />
+		</span>
+		<div class="min-w-0 flex-1">
+			<h2 class="truncate text-sm leading-5 font-semibold">Agent 对话</h2>
+			{#if agentName}
+				<p class="text-muted truncate text-xs leading-4">{agentName}</p>
+			{/if}
+		</div>
 		{#if agentSession.history}
 			<!-- 开新对话就放在历史入口旁边：真建一条全新会话，当前会话保留在 DSH 侧栏 -->
 			<button
@@ -59,7 +62,7 @@
 			</button>
 		{/if}
 		{#if agentSession.history}
-			<Popover positioning={{ placement: 'bottom-end', offset: { mainAxis: 2 } }} autoFocus={false}>
+			<Popover positioning={{ placement: 'bottom-end', offset: { mainAxis: 8 } }} autoFocus={false}>
 				<Popover.Trigger class="btn-icon btn-icon-sm" aria-label="历史对话">
 					{#snippet element(attrs)}
 						<button {...attrs} use:tip={'历史对话'}><History class="size-4" /></button>

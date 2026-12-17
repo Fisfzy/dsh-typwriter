@@ -17,6 +17,7 @@ import { saveFileDialog } from './dialog.js';
 import { dshHome } from './state.js';
 import { preparedPreviewHtml } from './previewPage.js';
 import { findTinymist } from './programs.js';
+import { SETTING_KEYS, TypstBackendController } from './backend.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -25,7 +26,20 @@ export function setOriginHint(h) {
 	originHint = String(h ?? '');
 }
 
-export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
+export function createDispatch({
+	store,
+	terminals,
+	lsp,
+	acp,
+	appDir,
+	binDir,
+	clearPendingLsp,
+	previewServer,
+	pickDirectory,
+	logger,
+	watcher,
+	emit
+}) {
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
   const agentHome = async () => {
     const s = await store.getSettings();
@@ -36,6 +50,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
   // 保存 .typ 之后把磁盘上的 PDF 重新生成：只在显式保存（保存命令 / Ctrl+S）时由前端调用，
   // 自动保存只写源码。实时预览只在内存里，磁盘上的 PDF 不会自己更新。
   const typstCompiler = new TypstProjectCompiler({ binDir, logger, store });
+	const backend = new TypstBackendController({ store, lsp, previewServer, emit, logger });
 
   // 自带 tinymist 的安装器：插件包不再随附 bin/，所以「安装」必须真的能装（issue #22）
   const tinymistProbes = new Map();
@@ -53,7 +68,18 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // ---- 设置 / 启动 ----
     'settings:get': () => store.getSettings(),
     'settings:set': (partial) => store.setSettings(partial),
-    'settings:replace': (full) => store.save({ settings: full || {} }).then(() => undefined),
+		'settings:replace': async (full) => {
+			const current = await store.getSettings();
+			const preserved = Object.fromEntries(
+				Object.values(SETTING_KEYS)
+					.filter((key) => key in current)
+					.map((key) => [key, current[key]])
+			);
+			await store.save({ settings: { ...(full || {}), ...preserved } });
+		},
+		'typst:backend:getSettings': () => backend.getSettings(),
+		'typst:backend:setSettings': (partial) => backend.updateSettings(partial),
+		'typst:backend:visibility': (visible) => backend.setVisible(visible),
     'window:bootstrap': async () => ({
       open: (await store.getActiveRoot()) ? { kind: 'folder', path: await store.getActiveRoot() } : null,
       settings: await store.getSettings()
@@ -118,7 +144,10 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
           child = spawn('open', ['-R', target], { detached: true, stdio: 'ignore' });
         } else {
           const absolute = resolve(target);
-          const isDirectory = await stat(absolute).then((s) => s.isDirectory(), () => false);
+					const isDirectory = await stat(absolute).then(
+						(s) => s.isDirectory(),
+						() => false
+					);
           child = spawn('xdg-open', [isDirectory ? absolute : dirname(absolute)], { detached: true, stdio: 'ignore' });
         }
         await new Promise((resolve, reject) => {
@@ -159,10 +188,19 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // ---- 终端（= 编译通道） ----
     'terminal:available': () => terminals.available(),
     'terminal:spawn': (opts) => terminals.spawn(opts),
-    'terminal:input': (opts) => { terminals.input(opts); return { ok: true }; },
-    'terminal:resize': (opts) => { terminals.resize(opts); return { ok: true }; },
+		'terminal:input': (opts) => {
+			terminals.input(opts);
+			return { ok: true };
+		},
+		'terminal:resize': (opts) => {
+			terminals.resize(opts);
+			return { ok: true };
+		},
     'terminal:interrupt': (opts) => terminals.interrupt(opts),
-    'terminal:kill': (opts) => { terminals.kill(opts); return { ok: true }; },
+		'terminal:kill': (opts) => {
+			terminals.kill(opts);
+			return { ok: true };
+		},
 
     // ---- Typst 工具链 ----
     // 形状必须与 Texpile 的 TinymistInfo 完全一致：{command, version, typstVersion, source}。
@@ -200,12 +238,23 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     },
 
     // ---- tinymist LSP：补全/诊断/悬停，以及预览（点击跳转靠它） ----
-    'typst:lsp:start': (root) => {
+		'typst:lsp:start': async (root) => {
+			const settings = await backend.getSettings();
+			if (!settings.enabled) return { ok: false, error: 'Typst backend is disabled', settings };
       if (typeof clearPendingLsp === 'function') clearPendingLsp();
-      return lsp.start(root);
+			const result = lsp.start(root);
+			return { ...result, settings: { enabled: settings.enabled, autoSleep: settings.autoSleep } };
+		},
+		'typst:lsp:send': (json) => {
+			backend.noteActivity();
+			if (store.state?.settings?.typstBackendEnabled !== false) lsp.send(json);
+			return null;
+		},
+		'typst:lsp:stop': () => {
+			lsp.stop();
+			previewServer?.close();
+			return null;
     },
-    'typst:lsp:send': (json) => { lsp.send(json); return null; },
-    'typst:lsp:stop': () => { lsp.stop(); return null; },
 
 	// ---- Typst 实时预览 ----
 	// 预览页从本机 loopback http 原点提供（previewServer.js）。原因只有一个：tinymist 的
@@ -213,6 +262,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 	// http://127.0.0.1 / http://localhost 上的页面。DSH 桌面端的页面原点是 dsh-app://app，
 	// 同源提供会被 tinymist 直接断开（1006）→ 界面报「预览页面无法连接到 tinymist」。
 	'typst:preview:prepare': async (opts = {}) => {
+			if (!(await backend.getSettings()).enabled) return { ok: false, error: 'Typst backend is disabled' };
 		const host = opts && typeof opts.host === 'string' ? opts.host : null;
 		if (!host) return { ok: false, error: 'missing preview host' };
 		if (!/^127\.0\.0\.1:\d+$/.test(host)) return { ok: false, error: 'refusing a non-loopback preview host' };
@@ -285,12 +335,21 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
       }
     },
     'acp:prompt': (blocks) => acp.prompt(blocks),
-    'acp:cancel': () => { acp.cancel(); return null; },
-    'acp:answer': (body) => { acp.answer(body?.id, body?.optionId ?? null); return null; },
+		'acp:cancel': () => {
+			acp.cancel();
+			return null;
+		},
+		'acp:answer': (body) => {
+			acp.answer(body?.id, body?.optionId ?? null);
+			return null;
+		},
     'acp:config': (body) => acp.setConfig(body?.configId, body?.value),
     'acp:chats': () => acp.chats(),
     'acp:openChat': (id) => acp.openChat(id),
-    'acp:close': () => { acp.close(); return null; },
+		'acp:close': () => {
+			acp.close();
+			return null;
+		},
     // 润色用的命令行 agent：DSH 走 `--profile headless`（一句话任务、文本输出）
     'agent:detect': () => ({ claude: false, codex: false, agy: false, dsh: true }),
     // 预设选择器的数据源：读本机 DSH 的技能 / 插件
@@ -333,12 +392,31 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 
   // 无害桩：只要返回 ok / null，渲染端就会静默跳过
   const SILENT = new Set([
-    'window:appearance', 'window:close', 'window:close-decision', 'window:cursorScreenPoint',
-    'window:glassWorks', 'window:isMaximized', 'window:menu-state', 'window:minimize',
-    'window:new', 'window:openFolderNew', 'window:overlay', 'window:reload-workspace',
-    'window:setGlass', 'window:setZoom', 'window:toggle-devtools', 'window:toggleMaximize',
-    'startup:mainStats', 'toolchain:texBib', 'mcp:status', 'mcp:setEnabled', 'mcp:publishState',
-    'acp:detect', 'zotero:probe', 'doi:search', 'templates:universeIndex'
+		'window:appearance',
+		'window:close',
+		'window:close-decision',
+		'window:cursorScreenPoint',
+		'window:glassWorks',
+		'window:isMaximized',
+		'window:menu-state',
+		'window:minimize',
+		'window:new',
+		'window:openFolderNew',
+		'window:overlay',
+		'window:reload-workspace',
+		'window:setGlass',
+		'window:setZoom',
+		'window:toggle-devtools',
+		'window:toggleMaximize',
+		'startup:mainStats',
+		'toolchain:texBib',
+		'mcp:status',
+		'mcp:setEnabled',
+		'mcp:publishState',
+		'acp:detect',
+		'zotero:probe',
+		'doi:search',
+		'templates:universeIndex'
   ]);
 
   async function call(fn, args) {
@@ -352,7 +430,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     throw new Error(`typwriter: 未实现的通道 ${fn}`);
   }
 
-  return { call, handlers, SILENT };
+	return { call, handlers, SILENT, dispose: () => backend.dispose() };
 }
 
 /** tinymist --version 只跑一次：结果缓存，`source` 是 Texpile 的 TinymistInfo 契约字段。
@@ -369,10 +447,7 @@ function tinymistInfo(program, probes) {
     } catch {
       return null;
     }
-    const version =
-      /Build Git Describe:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ??
-      /^\s*tinymist\s+v?([0-9][^\s]*)/im.exec(out)?.[1] ??
-      null;
+		const version = /Build Git Describe:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ?? /^\s*tinymist\s+v?([0-9][^\s]*)/im.exec(out)?.[1] ?? null;
     const typstVersion = /Typst Version:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ?? null;
     return {
       command,
@@ -438,9 +513,7 @@ async function probeTools(binDir, refresh = false) {
   const value = await Promise.all(
     PROBE_TOOLS.map(async (id) => {
       const command = await whichProgram(id, binDir);
-      return command
-        ? { id, found: true, command, detail: command }
-        : { id, found: false, command: id };
+			return command ? { id, found: true, command, detail: command } : { id, found: false, command: id };
     })
   );
   probeCache = { key, at: Date.now(), value };

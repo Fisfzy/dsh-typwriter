@@ -1,15 +1,16 @@
 import { setSessionLaunchModel } from './sessionMetadata';
+import type { CatalogEffort } from './ui/box/reasoningEffortOptions';
 
 export type ModelSelection = { provider: string | null; model: string | null; reasoningEffort: string | null };
 type SessionSelector = (id: string, selection: Partial<ModelSelection>) => Promise<{ selected: ModelSelection }>;
-export type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: string[] | null };
+export type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: CatalogEffort[] | null };
 export type NativeSessionApi = {
 	modelCatalog?: () => Promise<{
 		default: ModelSelection;
 		groups?: Array<{
 			id: string;
 			name?: string;
-			models?: Array<{ id: string; name?: string; reasoning?: { efforts?: string[]; defaultEffort?: string } }>;
+			models?: Array<{ id: string; name?: string; reasoning?: { efforts?: CatalogEffort[]; defaultEffort?: string } }>;
 		}>;
 	}>;
 	selectModel?: SessionSelector;
@@ -53,19 +54,22 @@ export async function updateSessionModel(options: {
 			texpileAgent?: { setModel?: (selection: Partial<ModelSelection>) => Promise<{ current?: ModelSelection }> };
 		}
 	).texpileAgent;
-	if (!api?.setModel) return undefined;
 	const next = { ...options.current, ...options.patch };
 	try {
 		if (options.selectSessionModel && options.sessionId) {
-			if (options.launched) return (await api.setModel(next))?.current ?? next;
+			if (options.launched) {
+				if (!api?.setModel) return undefined;
+				return (await api.setModel(next))?.current ?? next;
+			}
 			const selected = (await options.selectSessionModel(options.sessionId, options.patch))?.selected ?? next;
 			setSessionLaunchModel(options.sessionId, {
 				agent: selected.provider,
 				model: selected.model,
-				reasoningEffort: selected.reasoningEffort
+				reasoningEffort: selected.reasoningEffort ?? null
 			});
 			return selected;
 		}
+		if (!api?.setModel) return undefined;
 		return (await api.setModel(options.patch))?.current;
 	} catch {
 		return undefined;

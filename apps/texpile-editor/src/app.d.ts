@@ -149,8 +149,16 @@ declare global {
 		stopLsp(): void;
 		/** Subscribe to server->client messages; returns an unsubscribe fn. */
 		onMessage(cb: (json: string) => void): () => void;
-		/** Subscribe to server exit; returns an unsubscribe fn. */
-		onExit(cb: (code: number | null) => void): () => void;
+		/** Subscribe to server exit; idle sleeps carry a reason and should wait until visible to restart. */
+		onExit(cb: (event: number | null | { reason: 'idle-sleep' | 'disabled' }) => void): () => void;
+		/** Read backend controls persisted by the DSH host. */
+		getBackendSettings?(): Promise<{ enabled: boolean; autoSleep: boolean; residentPageEnabled: boolean | null; running: boolean }>;
+		/** Tell the host when the page becomes hidden or visible. */
+		setBackendVisibility?(visible: boolean): Promise<{ visible: boolean }>;
+		/** Subscribe to changes made in DSH Settings. */
+		onBackendSettings?(
+			cb: (settings: { enabled: boolean; autoSleep: boolean; residentPageEnabled: boolean | null; running: boolean }) => void
+		): () => void;
 	};
 
 	type TexpileZoteroBridge = {

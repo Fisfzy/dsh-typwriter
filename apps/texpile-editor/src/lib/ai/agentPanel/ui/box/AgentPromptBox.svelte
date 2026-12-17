@@ -2,11 +2,13 @@
 	// Where the reader writes to the agent. The open file, or the lines selected in it, goes with each message unless
 	// taken off, and so do images pasted, dropped or picked from the +; the agent's own settings (its permission mode,
 	// its model) sit beside the + as it offers them
-	import { ArrowUp, ChevronDown, Square } from '@lucide/svelte';
+	import { ArrowUp, ArrowUpRight, ChevronDown, Square } from '@lucide/svelte';
+	import type { MenuTriggerProps } from '@skeletonlabs/skeleton-svelte';
 	import MenuDropdown from '$lib/menus/MenuDropdown.svelte';
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import AgentImagePill from '../AgentImagePill.svelte';
 	import { configOptionButton, configOptionMenu } from './configOptionMenu';
+	import { reasoningEffortLabel, reasoningEffortOptions, type CatalogEffort } from './reasoningEffortOptions';
 	import { SlashMenu } from './slashMenu.svelte';
 	import AgentCommandMenu from './AgentCommandMenu.svelte';
 	import AgentAddMenu from './AgentAddMenu.svelte';
@@ -47,6 +49,7 @@
 	};
 	const props: Props = $props();
 	let text = $state('');
+	let input = $state<HTMLTextAreaElement>();
 	// 外部入口（文件菜单的导出 Word 等）注入的预填指令：落到输入框让用户改完自己发
 	$effect(() => {
 		const injected = consumeAgentPrompt();
@@ -115,10 +118,11 @@
 	// ---- 模型 / 思考强度 ----
 	// 两条数据源，按宿主择一：
 	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
-	//   一致）；未启动的会话选模型，已启动的会话保持原模型，选择只改新对话的默认值
+	//   一致）；空白会话可设置启动模型，已启动会话保持原模型
 	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
-	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: string[] } | null>(null);
+	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] } | null>(null);
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
+	const currentChat = $derived.by(() => agentSession.chats.find((chat) => chat.id === agentSession.chat));
 
 	$effect(() => {
 		if (nativeSession?.modelCatalog) {
@@ -143,7 +147,9 @@
 			return;
 		}
 		void (
-			window as unknown as { texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: string[] }> } }
+			window as unknown as {
+				texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] }> };
+			}
 		).texpileAgent
 			?.modelInfo?.()
 			.then(
@@ -154,7 +160,6 @@
 	});
 	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
 		if (!modelData) return;
-		const currentChat = agentSession.chats.find((chat) => chat.id === agentSession.chat);
 		const current = await updateSessionModel({
 			current: modelData.current,
 			patch,
@@ -165,11 +170,10 @@
 		if (current) modelData = { ...modelData, current };
 	}
 	// 当前模型的可选思考强度：原生目录按模型声明（无则隐藏强度菜单），ACP 回落用全局四档
-	const EFFORT_LABELS: Record<string, string> = { minimal: '极简', low: '低', medium: '中', high: '高' };
 	const currentEfforts = $derived.by(() => {
 		const cur = modelData?.current;
 		const m = modelData?.models.find((x) => x.provider === cur?.provider && x.id === cur?.model);
-		return m?.efforts ?? modelData?.efforts ?? [];
+		return reasoningEffortOptions(m?.efforts ?? modelData?.efforts ?? []);
 	});
 
 	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限）----
@@ -183,6 +187,7 @@
 	function applyPermission(preset: string): void {
 		selectPermission(preset);
 	}
+	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
 	const modelGroups = $derived(modelOptionGroups(modelData?.models ?? [], modelData?.current));
 	const effortGroups = $derived.by(() => {
 		const cur = modelData?.current.reasoningEffort ?? null;
@@ -191,7 +196,7 @@
 				label: '思考强度',
 				options: [
 					{ value: '', label: '默认（跟随模型）', checked: cur === null },
-					...currentEfforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] ?? e, checked: cur === e }))
+					...currentEfforts.map((option) => ({ ...option, checked: cur === option.value }))
 				]
 			}
 		];
@@ -200,26 +205,30 @@
 		const cur = modelData?.current;
 		if (!cur?.provider) return '模型';
 		if (!cur.model || cur.model === 'default') return cur.provider;
-		const name = modelData?.models.find((x) => x.provider === cur.provider && x.id === cur.model)?.name ?? cur.model;
+		const name = modelData?.models.find((model) => model.provider === cur.provider && model.id === cur.model)?.name ?? cur.model;
 		return `${cur.provider} · ${name}`;
-	});
-	const chatRunsOn = $derived.by(() => {
-		const chat = agentSession.chats.find((item) => item.id === agentSession.chat);
-		const current = modelData?.current;
-		if (!chat?.launched || !current?.provider) return '';
-		if (!chat.agent) return '本对话的启动模型未记录；模型选择仅影响新对话';
-		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
-		const currentModel = current.model && current.model !== 'default' ? current.model : null;
-		if (chat.agent === current.provider && chatModel === currentModel && (chat.reasoningEffort ?? null) === current.reasoningEffort)
-			return '';
-		const name = chatModel
-			? (modelData?.models.find((x) => x.provider === chat.agent && x.id === chatModel)?.name ?? chatModel)
-			: '默认模型';
-		return `本对话仍使用 ${chat.agent} · ${name}；上面的模型选择从新对话开始生效`;
 	});
 	const currentEffortLabel = $derived.by(() => {
 		const e = modelData?.current.reasoningEffort;
-		return e ? `思考 ${EFFORT_LABELS[e] ?? e}` : '思考 默认';
+		return e ? `思考 ${currentEfforts.find((option) => option.value === e)?.label ?? reasoningEffortLabel(e)}` : '思考 默认';
+	});
+	const chatRunsOn = $derived.by(() => {
+		const chat = currentChat;
+		const current = modelData?.current;
+		if (!chat?.launched || !current?.provider) return '';
+		if (!chat.agent) return '本对话启动模型未记录；模型选择仅影响新对话';
+		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
+		const currentModel = current.model && current.model !== 'default' ? current.model : null;
+		if (
+			chat.agent === current.provider &&
+			chatModel === currentModel &&
+			(chat.reasoningEffort ?? null) === (current.reasoningEffort ?? null)
+		)
+			return '';
+		const name = chatModel
+			? (modelData?.models.find((model) => model.provider === chat.agent && model.id === chatModel)?.name ?? chatModel)
+			: '默认模型';
+		return `本对话仍使用 ${chat.agent} · ${name}；上面的模型选择从新对话开始生效`;
 	});
 
 	// while the / menu is open the arrows, Enter, Tab and Escape are its; Enter only completes, a second one sends
@@ -247,11 +256,41 @@
 	}
 </script>
 
-<div class="px-3 pb-2">
+{#snippet settingTrigger(attrs: Parameters<NonNullable<MenuTriggerProps['element']>>[0], label: string, hint: string, name?: string)}
+	<button
+		{...attrs}
+		class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
+		aria-label={name}
+		use:tip={hint}
+	>
+		<span class="max-w-28 truncate">{label}</span>
+		<ChevronDown class="size-3 shrink-0" />
+	</button>
+{/snippet}
+
+<div class="@container px-3 pb-3">
+	{#if !text.trim() && !slash.open}
+		<!-- 预设快捷指令：空输入才出现，点一下填入，仍可编辑再发送 -->
+		<div class="mb-2 grid grid-cols-2 gap-1.5 @min-[34rem]:grid-cols-4">
+			{#each PRESET_PROMPTS as p (p.label)}
+				<button
+					type="button"
+					class="border-surface-200-800 bg-surface-50-950 hover:border-primary-wash hover:bg-primary-tonal flex min-w-0 items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors"
+					onclick={() => {
+						text = p.prompt;
+						input?.focus();
+					}}
+				>
+					<span>{p.label}</span>
+					<ArrowUpRight class="text-muted size-3 shrink-0" />
+				</button>
+			{/each}
+		</div>
+	{/if}
 	<!-- Skeleton's textarea on the frame, so it reads as the app's other text boxes and lights up while one types in it.
 	     What goes with the message above the text, the + and the agent's settings under it, as chat boxes lay it out -->
 	<div
-		class="textarea relative [--field-size:var(--text-sm)]"
+		class="textarea bg-surface-100-900 relative rounded-xl p-2.5 [--field-size:var(--text-sm)]"
 		role="group"
 		ondragover={(e) =>
 			(e.dataTransfer?.types.includes('Files') || e.dataTransfer?.types.includes('application/x-texpile-paths')) && e.preventDefault()}
@@ -271,110 +310,73 @@
 				{/each}
 			</div>
 		{/if}
-		{#if !text.trim() && !slash.open}
-			<!-- 预设快捷指令：空输入才出现，点一下填入（润色那条实际带不带选区由附件决定） -->
-			<div class="mb-1.5 flex flex-wrap gap-1">
-				{#each PRESET_PROMPTS as p (p.label)}
-					<button
-						type="button"
-						class="preset-tonal hover:preset-tonal-primary rounded-full px-2 py-0.5 text-[11px]"
-						onclick={() => (text = p.prompt)}
-					>
-						{p.label}
-					</button>
-				{/each}
-			</div>
-		{/if}
 		<textarea
-			class="block field-sizing-content max-h-32 min-h-5 w-full resize-none bg-transparent text-sm leading-5 outline-none placeholder:text-[var(--field-placeholder)]"
-			rows="1"
+			class="block field-sizing-content max-h-32 min-h-12 w-full resize-none bg-transparent px-0.5 text-sm leading-5 outline-none placeholder:text-[var(--field-placeholder)]"
+			rows="2"
 			placeholder={m.agent_panel_placeholder({ agent: props.agent })}
 			aria-label={m.agent_panel_placeholder({ agent: props.agent })}
 			aria-autocomplete="list"
 			aria-controls={slash.open ? menuId : undefined}
 			aria-activedescendant={slash.open && slash.picked ? `${menuId}-${slash.picked.name}` : undefined}
 			bind:value={text}
+			bind:this={input}
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
 		{#if chatRunsOn}
 			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{chatRunsOn}</p>
 		{/if}
-		<div class="mt-1.5 flex h-6 items-center gap-1">
-			<AgentAddMenu
-				agent={props.agent}
-				takesImages={props.takesImages}
-				canAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}
-				onImages={(files) => images.add(files)}
-				onAttachFile={() => (detached = null)}
-			/>
-			{#if modelData && modelGroups.length}
-				<!-- 模型 / 思考强度：已启动的会话锁定启动模型，选择改新会话默认值 -->
-				<MenuDropdown
-					groups={modelGroups}
-					placement="bottom-start"
-					onSelect={(v) => {
-						const [provider, ...rest] = String(v).split('::');
-						void applyModel({ provider, model: rest.join('::') });
-					}}
-				>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'切换模型（新对话生效；已开始的对话保持启动模型）'}
-						>
-							<span class="max-w-28 truncate">{currentModelLabel}</span>
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-				<MenuDropdown
-					groups={effortGroups}
-					placement="bottom-start"
-					onSelect={(v) => void applyModel({ reasoningEffort: v === '' ? null : String(v) })}
-				>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'思考强度（新对话生效；已开始的对话保持启动模型）'}
-						>
-							<span class="max-w-24 truncate">{currentEffortLabel}</span>
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-				<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'权限（新对话生效）'}
-						>
-							<span class="max-w-24 truncate">{currentPermLabel}</span>
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-				<PanelExpandToggle />
-			{/if}
-			{#each props.config as option (option.id)}
-				<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
-					{#snippet trigger(attrs)}
-						<button
-							{...attrs}
-							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							aria-label={option.name}
-							use:tip={option.description ?? option.name}
-						>
-							{configOptionButton(option)}
-							<ChevronDown class="size-3 shrink-0" />
-						</button>
-					{/snippet}
-				</MenuDropdown>
-			{/each}
-			<span class="flex-1"></span>
+		<div class="border-surface-200-800 mt-1.5 flex items-end gap-1.5 border-t pt-1.5">
+			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+				<AgentAddMenu
+					agent={props.agent}
+					takesImages={props.takesImages}
+					canAttachFile={!!props.file && !attached && !runsCommand(text, props.commands)}
+					onImages={(files) => images.add(files)}
+					onAttachFile={() => (detached = null)}
+				/>
+				{#if modelData && modelGroups.length}
+					<!-- 空白会话可以选启动模型；启动后保持原模型，其他会话使用新默认值 -->
+					<MenuDropdown
+						groups={modelGroups}
+						placement="bottom-start"
+						onSelect={(v) => {
+							const [provider, ...rest] = String(v).split('::');
+							void applyModel({ provider, model: rest.join('::') });
+						}}
+					>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(attrs, currentModelLabel, '切换模型（新对话生效；已启动的对话保持启动模型）')}
+						{/snippet}
+					</MenuDropdown>
+					<MenuDropdown
+						groups={effortGroups}
+						placement="bottom-start"
+						onSelect={(value) => void applyModel({ reasoningEffort: value || null })}
+					>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(
+								attrs,
+								currentEffortLabel,
+								currentChat?.launched ? '思考强度（新对话生效；已启动的对话保持启动模型）' : '思考强度（启动前可设置）'
+							)}
+						{/snippet}
+					</MenuDropdown>
+					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(attrs, currentPermLabel, '权限（新对话生效）')}
+						{/snippet}
+					</MenuDropdown>
+					<PanelExpandToggle />
+				{/if}
+				{#each props.config as option (option.id)}
+					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(attrs, configOptionButton(option), option.description ?? option.name, option.name)}
+						{/snippet}
+					</MenuDropdown>
+				{/each}
+			</div>
 			{#if props.usage}
 				<AgentContextUsage
 					usage={props.usage}
@@ -386,7 +388,7 @@
 			{/if}
 			{#if props.working}
 				<button
-					class="btn-icon preset-tonal size-6 shrink-0 p-0"
+					class="btn-icon preset-tonal size-7 shrink-0 rounded-lg p-0"
 					use:tip={m.agent_panel_stop()}
 					aria-label={m.agent_panel_stop()}
 					onclick={props.onStop}
@@ -395,7 +397,7 @@
 				</button>
 			{:else}
 				<button
-					class="btn-icon preset-filled-primary-500 size-6 shrink-0 p-0"
+					class="btn-icon preset-filled-primary-500 size-7 shrink-0 rounded-lg p-0"
 					disabled={empty}
 					use:tip={m.agent_panel_send()}
 					aria-label={m.agent_panel_send()}

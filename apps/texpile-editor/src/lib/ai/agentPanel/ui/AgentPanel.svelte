@@ -6,7 +6,7 @@
 	import { agentSession, openAgentSession, restartAgentSession, shownAgent } from '../agentSession.svelte';
 	import { chatBlocks } from '../agentItems';
 	import { runningAgentName, signInCommand } from '../agentNames';
-	import { LoaderCircle } from '@lucide/svelte';
+	import { LoaderCircle, MessageSquareText } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import AgentMessage from './conversation/AgentMessage.svelte';
 	import AgentImagePreview from './AgentImagePreview.svelte';
@@ -31,6 +31,7 @@
 	const blocks = $derived(chatBlocks(agentSession.items));
 	const labels = $derived(pathLabels(root ?? ''));
 	const live = $derived(agentSession.state === 'ready' || agentSession.state === 'working');
+	const emptyConversation = $derived(agentSession.items.length === 0);
 	// that the turn is still going, where nothing else says so: a question waiting, or a step still running, says it already
 	const last = $derived(agentSession.items.at(-1));
 	const quiet = $derived(
@@ -70,14 +71,20 @@
 	{#if agentSession.items.length || live}
 		<!-- column-reverse keeps the view on the newest message as the turn grows, with no scrolling code. The gutter on
 		     both sides keeps the column centered where the box below it is, with the scrollbar or without -->
-		<div class="flex min-h-0 flex-1 [scrollbar-gutter:stable_both-edges] flex-col-reverse overflow-y-auto pt-2 pb-5">
+		<div class="flex min-h-0 flex-1 [scrollbar-gutter:stable_both-edges] flex-col-reverse overflow-y-auto">
 			<!-- one readable column for the conversation, the question and the box, centered however wide the dock is -->
-			<div class="mx-auto flex w-full max-w-3xl flex-col gap-2 px-3">
-				{#if !agentSession.items.length}
-					<p class="text-muted text-sm">{m.agent_panel_empty({ agent })}</p>
+			<div class="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-4 px-3 py-4 {emptyConversation ? 'min-h-full justify-center' : ''}">
+				{#if emptyConversation}
+					<div class="mx-auto max-w-xs py-4 text-center">
+						<div class="bg-primary-tint text-primary-ink mx-auto mb-3 grid size-11 place-items-center rounded-xl">
+							<MessageSquareText class="size-5" />
+						</div>
+						<h3 class="text-base font-semibold">{m.agent_panel_welcome()}</h3>
+						<p class="text-muted mt-1 text-sm leading-relaxed">{m.agent_panel_empty({ agent })}</p>
+					</div>
 					<!-- 空对话时先看见历史：接续一段旧对话，或用面板顶部的 ＋ 开新对话 -->
 					{#if agentSession.history && agentSession.chats.length}
-						<div class="card border-surface-200-800 mt-2 border p-2">
+						<div class="border-surface-200-800 bg-surface-100-900 mx-auto w-full max-w-md rounded-xl border p-3">
 							<AgentHistoryList />
 						</div>
 					{/if}
@@ -97,14 +104,15 @@
 						<AgentMessage
 							kind={block.kind}
 							text={block.text}
+							{agent}
 							attached={block.kind === 'user' ? block.attached : null}
 							images={block.kind === 'user' ? block.images : undefined}
 						/>
 					{/if}
 				{/each}
 				{#if quiet}
-					<p class="text-muted flex items-center gap-1.5 text-xs">
-						<LoaderCircle class="size-3.5 animate-spin" /><span class="cap-center">{m.agent_panel_working()}</span>
+					<p class="text-muted flex items-center gap-2 text-xs" role="status">
+						<LoaderCircle class="text-primary-ink size-3.5 motion-safe:animate-spin" /><span>{m.agent_panel_working()}</span>
 					</p>
 				{/if}
 			</div>
