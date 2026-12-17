@@ -7,14 +7,17 @@ import type { AcpEvent, ChatInfo, PromptResult } from './agentPanel.types';
 import { cancelled, failure, messageOf, NativeTurnTracker } from './nativeTurn';
 import type { MessageLike, WireEvent } from './nativeTurn';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
+import { markTypwriterSession } from './sessionMetadata';
 import {
-	hideTypwriterSession,
-	isHiddenTypwriterSession,
-	isTypwriterSession,
-	markTypwriterSession,
-	sessionLaunchModel,
-	setSessionLaunchModel
-} from './sessionMetadata';
+	captureSessionLaunchModel,
+	chooseTypwriterSession,
+	forgetTypwriterSession,
+	listTypwriterSessions,
+	renameTypwriterSession,
+	seedSessionTitle,
+	setKnownSessionTitle
+} from './sessionHistory';
+export { readableChatTitle } from './sessionHistory';
 
 type SessionApi = {
 	available(): boolean;
@@ -50,46 +53,6 @@ function pinSession(root: string, id: string): void {
 		/* 隐私模式等：粘性降级为会话内有效 */
 	}
 }
-// 已知标题：session/title 事件 + 本地首条消息种子。session/list 不带标题，DSH 只在 follow 流里发
-const knownTitles = new Map<string, string>();
-
-// 本地可读标题（只存在 Typwriter 的 localStorage，不写回 DSH）：圈选会话的 DSH 标题
-// 会是 "[AG-EDIT] file:///..."，列表里完全没法认；这里改成 "main.typ L11–15 · 意图"。
-const LOCAL_TITLES_KEY = 'texpile:agent-chat-titles';
-const localTitles = new Map<string, string>();
-try {
-	const saved = JSON.parse(localStorage.getItem(LOCAL_TITLES_KEY) ?? '{}') as Record<string, string>;
-	for (const [id, title] of Object.entries(saved)) if (typeof title === 'string' && title) localTitles.set(id, title);
-} catch {
-	/* 损坏的本地标题不影响会话 */
-}
-
-function saveLocalTitles(): void {
-	try {
-		localStorage.setItem(LOCAL_TITLES_KEY, JSON.stringify(Object.fromEntries(localTitles)));
-	} catch {
-		/* 隐私模式：仅内存有效 */
-	}
-}
-
-/** 把 prompt 变成列表里认得出的标题；圈选 prompt 解析文件/行范围/意图，其它取首行 */
-export function readableChatTitle(text: string): string {
-	const m = /\[AG-EDIT\]\s*file:\/\/(.+?)#L(\d+):(\d+)/.exec(text);
-	if (m) {
-		const file = decodeURIComponent(m[1]).split(/[\\/]/).pop() ?? m[1];
-		const intent = /\[意图\]\s*([^\n]+)/.exec(text)?.[1]?.trim() ?? '';
-		const range = `L${m[2]}\u2013${m[3]}`;
-		return intent ? `${file} ${range} \u00b7 ${intent.slice(0, 28)}` : `${file} ${range}`;
-	}
-	return text.trim().split('\n')[0].slice(0, 48);
-}
-
-function setLocalTitle(sessionId: string, title: string): void {
-	if (!title) return;
-	localTitles.set(sessionId, title);
-	saveLocalTitles();
-}
-
 function api(): SessionApi | undefined {
 	return (globalThis as { texpileSession?: SessionApi }).texpileSession;
 }
@@ -229,7 +192,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			// 会话标题：DSH 在 follow 流里下发（session/list 不带）；记下供历史列表显示
 			if (f.event.type === 'session/title' && sessionId) {
 				const t = f.event['data'] as { title?: string } | null;
-				if (typeof t?.title === 'string' && t.title) knownTitles.set(sessionId, t.title);
+				if (typeof t?.title === 'string' && t.title) setKnownSessionTitle(sessionId, t.title);
 				return;
 			}
 			if (f.event.type === 'assistant/message') {
@@ -250,6 +213,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		pending?.finish(cancelled());
 		cancelFollow?.();
 		cancelFollow = null;
+		await captureSessionLaunchModel(id, gateway);
 		sessionId = id;
 		markTypwriterSession(id);
 		followFailed = false;
@@ -297,22 +261,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				//   fresh（「开新对话」）→ 全新空白会话（侧栏同步可见，不吞掉旧会话）
 				//   粘住的（面板开合/整页刷新后）→ 原会话，绝不被"最新"挤掉
 				//   首次进入 → 最新非空会话
-				let target: string | undefined;
-				if (
-					!opts?.fresh &&
-					pinnedSessionId &&
-					!isHiddenTypwriterSession(pinnedSessionId) &&
-					mine.some((c) => c.sessionId === pinnedSessionId)
-				) {
-					target = pinnedSessionId;
-				} else if (!opts?.fresh) {
-					target = mine
-						.filter((c) => !c.blank && isTypwriterSession(c.sessionId) && !isHiddenTypwriterSession(c.sessionId))
-						.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
-					target ??= mine
-						.filter((c) => !c.blank && !isHiddenTypwriterSession(c.sessionId))
-						.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
-				}
+				const target = chooseTypwriterSession(mine, pinnedSessionId, !!opts?.fresh);
 				const r = await session.create({ cwd: root, sessionId: target });
 				await attach(session, r.sessionId);
 				return { ok: true as const, agent: 'dsh' as const };
@@ -326,22 +275,6 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			if (pending) return failure('上一轮 AGENT 请求尚未结束');
 			const id = sessionId;
 			const version = followVersion;
-			if (!sessionLaunchModel(id)) {
-				const active = await session.list().then((items) => items.find((item) => item.sessionId === id)).catch(() => undefined);
-				if (active?.blank) {
-					const model = await session
-						.modelCatalog?.()
-						.then((catalog) => catalog.default)
-						.catch(() => undefined);
-					setSessionLaunchModel(id, {
-						agent: model?.provider ?? null,
-						model: model?.model ?? null,
-						reasoningEffort: model?.reasoningEffort ?? null
-					});
-				} else {
-					setSessionLaunchModel(id, { agent: null, model: null, reasoningEffort: null });
-				}
-			}
 			// 网关这条链路只收文本：划选 pill（resource，file://…#Lfirst:last）序列化成文字随行，
 			// 图片 v1 仍不带（models 未验证识图；deepseek-v4 支持后在 imageBlocks 处接）
 			const words = blocks
@@ -355,11 +288,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				.map((r) => `[选中内容] ${r.uri ?? ''}\n<<<\n${r.text ?? ''}\n>>>`);
 			const text = [words, ...picks].filter(Boolean).join('\n\n');
 			// 首条消息生成可读标题（本地面板列表用这个；DSH 的 session/title 只在 follow 流里到）
-			if (sessionId && text) {
-				const title = readableChatTitle(text);
-				if (!localTitles.has(sessionId)) setLocalTitle(sessionId, title);
-				if (!knownTitles.has(sessionId)) knownTitles.set(sessionId, title);
-			}
+			if (sessionId && text) seedSessionTitle(sessionId, text);
 			const requestId = 'native-req-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 			ownRpcIds.add(requestId);
 			const { promise, resolve } = Promise.withResolvers<{ result: PromptResult; eventType?: string }>();
@@ -422,28 +351,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		},
 		async chats(): Promise<ChatInfo[]> {
 			const root = (activeRoot || (workspaceRoot.current ?? '')).replace(/\\/g, '/').toLowerCase();
-			const list = await session.list();
-			return (
-				list
-					// 只看当前项目；空白会话（建了没发消息）只在它是当前/粘住的会话时保留
-					.filter((c) => (c.cwd ?? '').replace(/\\/g, '/').toLowerCase() === root)
-					.filter((c) => isTypwriterSession(c.sessionId) && !isHiddenTypwriterSession(c.sessionId))
-					.filter((c) => !c.blank || c.sessionId === sessionId || c.sessionId === pinnedSessionId)
-					.sort((a, b) => b.updatedAt - a.updatedAt)
-					.map((c) => {
-						const launchModel = sessionLaunchModel(c.sessionId);
-						return {
-							id: c.sessionId,
-							// 标题优先级：本地面板起的可读标题 > DSH session/title > 无（UI 用 id 前 8 位兜底）
-							title: localTitles.get(c.sessionId) ?? knownTitles.get(c.sessionId) ?? null,
-							updatedAt: new Date(c.updatedAt).toISOString(),
-							agent: launchModel?.agent,
-							model: launchModel?.model,
-							reasoningEffort: launchModel?.reasoningEffort,
-							launched: !c.blank
-						};
-					})
-			);
+			return listTypwriterSessions(await session.list(), root, sessionId, pinnedSessionId);
 		},
 		async openChat(id) {
 			try {
@@ -454,20 +362,10 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			}
 		},
 		async renameChat(id, title) {
-			const name = String(title || '')
-				.trim()
-				.slice(0, 120);
-			if (!name) return { ok: false, error: '标题不能为空' };
-			if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: '未知的 Typwriter 对话' };
-			setLocalTitle(id, name);
-			knownTitles.set(id, name);
-			return { ok: true };
+			return renameTypwriterSession(id, title);
 		},
 		async forgetChat(id) {
-			if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: '未知的 Typwriter 对话' };
-			if (id === sessionId) return { ok: false, error: '不能移除当前对话' };
-			hideTypwriterSession(id);
-			return { ok: true };
+			return forgetTypwriterSession(id, sessionId);
 		},
 		close() {
 			// 会话本体保留在 DSH（侧栏继续可见可续聊）；这里只断开自己的事件流

@@ -25,7 +25,8 @@
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { agentSession } from '../../agentSession.svelte';
-	import { setSessionLaunchModel } from '../../sessionMetadata';
+	import { modelOptionGroups, updateSessionModel } from '../../sessionModel';
+	import type { ModelEntry, ModelSelection as ModelSel, NativeSessionApi } from '../../sessionModel';
 	import type { AgentCommand, Attached, ConfigOption, ContextUsage, PastedImage } from '../../agentPanel.types';
 
 	type Props = {
@@ -116,19 +117,6 @@
 	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
 	//   一致）；未启动的会话选模型，已启动的会话保持原模型，选择只改新对话的默认值
 	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
-	type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: string[] | null };
-	type ModelSel = { provider: string | null; model: string | null; reasoningEffort: string | null };
-	type NativeSessionApi = {
-		modelCatalog?: () => Promise<{
-			default: ModelSel;
-			groups?: Array<{
-				id: string;
-				name?: string;
-				models?: Array<{ id: string; name?: string; reasoning?: { efforts?: string[]; defaultEffort?: string } }>;
-			}>;
-		}>;
-		selectModel?: (sessionId: string, sel: Partial<ModelSel>) => Promise<{ selected: ModelSel }>;
-	};
 	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: string[] } | null>(null);
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
 
@@ -166,46 +154,15 @@
 	});
 	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
 		if (!modelData) return;
-		const next = { ...modelData.current, ...patch };
 		const currentChat = agentSession.chats.find((chat) => chat.id === agentSession.chat);
-		// 已启动的 DSH 会话锁定模型；此处只更新新对话的默认值，不改写当前会话。
-		if (nativeSession?.selectModel && agentSession.chat && currentChat?.launched) {
-			const api = (window as unknown as { texpileAgent?: { setModel?: (s: Partial<ModelSel>) => Promise<{ current?: ModelSel }> } })
-				.texpileAgent;
-			if (!api?.setModel) return;
-			try {
-				const r = await api.setModel(next);
-				modelData = { ...modelData, current: r?.current ?? next };
-			} catch {
-				/* keep the current selection when the host rejects a default change */
-			}
-			return;
-		}
-		// 空白 DSH 会话可在第一轮前选择启动模型。
-		if (nativeSession?.selectModel && agentSession.chat) {
-			try {
-				const r = await nativeSession.selectModel(agentSession.chat, patch);
-				const selected = r?.selected ?? next;
-				modelData = { ...modelData, current: selected };
-				setSessionLaunchModel(agentSession.chat, {
-					agent: selected.provider,
-					model: selected.model,
-					reasoningEffort: selected.reasoningEffort
-				});
-			} catch {
-				/* 会话可能刚切换：保持现状 */
-			}
-			return;
-		}
-		const api = (window as unknown as { texpileAgent?: { setModel?: (s: Partial<ModelSel>) => Promise<{ current: ModelSel }> } })
-			.texpileAgent;
-		if (!api?.setModel) return;
-		try {
-			const r = await api.setModel(patch);
-			if (r?.current) modelData = { ...modelData, current: r.current };
-		} catch {
-			/* 落盘失败：保持现状 */
-		}
+		const current = await updateSessionModel({
+			current: modelData.current,
+			patch,
+			sessionId: agentSession.chat,
+			launched: currentChat?.launched,
+			selectSessionModel: nativeSession?.selectModel
+		});
+		if (current) modelData = { ...modelData, current };
 	}
 	// 当前模型的可选思考强度：原生目录按模型声明（无则隐藏强度菜单），ACP 回落用全局四档
 	const EFFORT_LABELS: Record<string, string> = { minimal: '极简', low: '低', medium: '中', high: '高' };
@@ -226,32 +183,7 @@
 	function applyPermission(preset: string): void {
 		selectPermission(preset);
 	}
-	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
-	const GROUP_VISIBLE = 8;
-	const modelGroups = $derived.by(() => {
-		const cur = modelData?.current;
-		const byProvider = new Map<string, ModelEntry[]>();
-		for (const m of modelData?.models ?? []) {
-			if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-			byProvider.get(m.provider)!.push(m);
-		}
-		return [...byProvider.entries()].map(([provider, list]) => {
-			function option(m: ModelEntry) {
-				return {
-					value: `${m.provider}::${m.id}`,
-					label: m.name,
-					checked: cur?.provider === m.provider && cur?.model === m.id
-				};
-			}
-			const visible = list.slice(0, GROUP_VISIBLE).map(option);
-			const rest = list.slice(GROUP_VISIBLE).map(option);
-			return {
-				label: `${provider}${list.length > GROUP_VISIBLE ? `（${list.length}）` : ''}`,
-				options: visible,
-				...(rest.length ? { more: { label: '更多模型', options: rest } } : {})
-			};
-		});
-	});
+	const modelGroups = $derived(modelOptionGroups(modelData?.models ?? [], modelData?.current));
 	const effortGroups = $derived.by(() => {
 		const cur = modelData?.current.reasoningEffort ?? null;
 		return [
