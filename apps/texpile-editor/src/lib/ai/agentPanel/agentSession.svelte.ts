@@ -241,6 +241,29 @@ export class AgentSession {
 		if (conversation === this.conversation) this.chats = chats;
 	}
 
+	get managesChats(): boolean {
+		const bridge = this.bridge();
+		return !!bridge?.renameChat && !!bridge?.forgetChat;
+	}
+
+	async renameChat(id: string, title: string): Promise<string | null> {
+		const bridge = this.bridge();
+		if (!bridge?.renameChat) return '无法重命名';
+		const result = await bridge.renameChat(id, title.trim().slice(0, 120));
+		if (!result.ok) return result.error ?? '重命名失败';
+		await this.listChats();
+		return null;
+	}
+
+	async forgetChat(id: string): Promise<string | null> {
+		const bridge = this.bridge();
+		if (!bridge?.forgetChat || id === this.chat) return '无法移除当前对话';
+		const result = await bridge.forgetChat(id);
+		if (!result.ok) return result.error ?? '移除失败';
+		await this.listChats();
+		return null;
+	}
+
 	/** an earlier chat, which the agent replays into the panel */
 	async openChat(id: string): Promise<void> {
 		const bridge = this.bridge();

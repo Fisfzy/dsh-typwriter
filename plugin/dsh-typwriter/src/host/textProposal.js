@@ -1,23 +1,23 @@
-import { access, copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { AcpHost } from './acp.js';
 
 const TOOL_POLICY = new URL('./review-only-tools.mjs', import.meta.url);
-const OVERLAY = `- id: tool-executor-native
-  disabled: true
-- id: tool-executor-ptc
-  disabled: true
-- insert:
+
+function overlayFor(pluginFile) {
+	return `- insert:
     - id: typwriter-review-only-tools
-      name: './review-only-tools.mjs'
+      name: '${pluginFile}'
 `;
+}
 
 export function textProposalRunner(binDir) {
   let active = null;
 
   return {
-    async run({ id, prompt, system } = {}) {
+    async run({ id, prompt, system, model } = {}) {
       if (active) return { ok: false, error: '上一次修改建议还在生成' };
       const stop = new AbortController();
       active = { id, stop };
@@ -26,10 +26,10 @@ export function textProposalRunner(binDir) {
       let timeout;
       try {
         cwd = await mkdtemp(join(tmpdir(), 'typwriter-proposal-'));
-        await Promise.all([
-          copyFile(TOOL_POLICY, join(cwd, 'review-only-tools.mjs')),
-          writeFile(join(cwd, 'review-only.yml'), OVERLAY)
-          ]);
+        const policyFile = join(cwd, 'review-only-tools.mjs');
+        await copyFile(TOOL_POLICY, policyFile);
+        const policyUrl = pathToFileURL(await realpath(policyFile)).href;
+        await writeFile(join(cwd, 'review-only.yml'), overlayFor(policyUrl));
           stop.signal.throwIfAborted();
           let text = '';
           let requestedTools = false;
@@ -43,7 +43,7 @@ export function textProposalRunner(binDir) {
               if (c?.type === 'text' && typeof c.text === 'string') text += c.text;
             }
             if (payload?.type === 'update' && payload.update?.sessionUpdate === 'tool_call') requestedTools = true;
-        }, { binDir, argsFor: () => ['--profile', 'acp', '--patch', 'review-only.yml'], workspace: () => cwd });
+        }, { binDir, argsFor: () => ['--profile', 'acp', '--patch', './review-only.yml'], workspace: () => cwd });
         const stopped = new Promise((_, reject) => {
           stop.signal.addEventListener('abort', () => reject(stop.signal.reason), { once: true });
         });
@@ -53,6 +53,10 @@ export function textProposalRunner(binDir) {
           // A host may accept session/new even if it ignored the profile overlay. Don't send paper text then.
           if (!(await access(join(cwd, 'review-only.ready')).then(() => true, () => false))) {
             return { ok: false, error: 'DSH 未加载只读提案策略，未发送论文内容' };
+          }
+          if (model?.provider && model?.model) {
+            const configured = await host.setModel(model);
+            if (!configured) return { ok: false, error: 'DSH ACP 未接受独立圈选模型，未发送论文内容' };
           }
           stop.signal.throwIfAborted();
           const message = system ? `${system}\n\n${prompt ?? ''}` : String(prompt ?? '');

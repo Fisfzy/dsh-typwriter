@@ -84,7 +84,15 @@ export type AcpEvent =
 	| { type: 'permission-done'; id: string };
 
 /** a past chat as the agent lists it */
-export type ChatInfo = { id: string; title: string | null; updatedAt: string | null };
+export type ChatInfo = {
+	id: string;
+	title: string | null;
+	updatedAt: string | null;
+	agent?: string | null;
+	model?: string | null;
+	reasoningEffort?: string | null;
+	launched?: boolean;
+};
 
 export type TurnChange = { path: string; kind: ChangedFile['change']; before: string | null };
 export type PromptResult = { ok: boolean; stopReason?: string; error?: string; changes: TurnChange[] };
