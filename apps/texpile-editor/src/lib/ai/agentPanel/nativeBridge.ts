@@ -7,6 +7,14 @@ import type { AcpEvent, ChatInfo, PromptResult } from './agentPanel.types';
 import { cancelled, failure, messageOf, NativeTurnTracker } from './nativeTurn';
 import type { MessageLike, WireEvent } from './nativeTurn';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
+import {
+	hideTypwriterSession,
+	isHiddenTypwriterSession,
+	isTypwriterSession,
+	markTypwriterSession,
+	sessionLaunchModel,
+	setSessionLaunchModel
+} from './sessionMetadata';
 
 type SessionApi = {
 	available(): boolean;
@@ -14,6 +22,7 @@ type SessionApi = {
 	prompt(sessionId: string, text: string, requestId: string): Promise<{ accepted: boolean }>;
 	cancel(sessionId: string): Promise<unknown>;
 	list(): Promise<Array<{ sessionId: string; updatedAt: number; cwd?: string; blank?: boolean }>>;
+	modelCatalog?(): Promise<{ default?: { provider: string | null; model: string | null; reasoningEffort: string | null } }>;
 	page(sessionId: string, maxMessages?: number): Promise<{ records: unknown[]; hasMore: boolean } | null>;
 	follow(
 		sessionId: string,
@@ -28,7 +37,8 @@ const PIN_KEY = 'texpile:agent-session-pin';
 let activeRoot = '';
 let pinnedSessionId: string | null = null;
 try {
-	pinnedSessionId = JSON.parse(localStorage.getItem(PIN_KEY) ?? 'null') as string | null;
+	const saved = JSON.parse(localStorage.getItem(PIN_KEY) ?? 'null') as string | { root?: string; id?: string } | null;
+	pinnedSessionId = typeof saved === 'string' ? saved : (saved?.id ?? null);
 } catch {
 	pinnedSessionId = null;
 }
@@ -241,6 +251,7 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 		cancelFollow?.();
 		cancelFollow = null;
 		sessionId = id;
+		markTypwriterSession(id);
 		followFailed = false;
 		turns.reset();
 		streamedLen = 0;
@@ -287,10 +298,20 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				//   粘住的（面板开合/整页刷新后）→ 原会话，绝不被"最新"挤掉
 				//   首次进入 → 最新非空会话
 				let target: string | undefined;
-				if (!opts?.fresh && pinnedSessionId && mine.some((c) => c.sessionId === pinnedSessionId)) {
+				if (
+					!opts?.fresh &&
+					pinnedSessionId &&
+					!isHiddenTypwriterSession(pinnedSessionId) &&
+					mine.some((c) => c.sessionId === pinnedSessionId)
+				) {
 					target = pinnedSessionId;
 				} else if (!opts?.fresh) {
-					target = mine.filter((c) => !c.blank).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
+					target = mine
+						.filter((c) => !c.blank && isTypwriterSession(c.sessionId) && !isHiddenTypwriterSession(c.sessionId))
+						.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
+					target ??= mine
+						.filter((c) => !c.blank && !isHiddenTypwriterSession(c.sessionId))
+						.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionId;
 				}
 				const r = await session.create({ cwd: root, sessionId: target });
 				await attach(session, r.sessionId);
@@ -305,6 +326,22 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			if (pending) return failure('上一轮 AGENT 请求尚未结束');
 			const id = sessionId;
 			const version = followVersion;
+			if (!sessionLaunchModel(id)) {
+				const active = await session.list().then((items) => items.find((item) => item.sessionId === id)).catch(() => undefined);
+				if (active?.blank) {
+					const model = await session
+						.modelCatalog?.()
+						.then((catalog) => catalog.default)
+						.catch(() => undefined);
+					setSessionLaunchModel(id, {
+						agent: model?.provider ?? null,
+						model: model?.model ?? null,
+						reasoningEffort: model?.reasoningEffort ?? null
+					});
+				} else {
+					setSessionLaunchModel(id, { agent: null, model: null, reasoningEffort: null });
+				}
+			}
 			// 网关这条链路只收文本：划选 pill（resource，file://…#Lfirst:last）序列化成文字随行，
 			// 图片 v1 仍不带（models 未验证识图；deepseek-v4 支持后在 imageBlocks 处接）
 			const words = blocks
@@ -390,14 +427,22 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 				list
 					// 只看当前项目；空白会话（建了没发消息）只在它是当前/粘住的会话时保留
 					.filter((c) => (c.cwd ?? '').replace(/\\/g, '/').toLowerCase() === root)
+					.filter((c) => isTypwriterSession(c.sessionId) && !isHiddenTypwriterSession(c.sessionId))
 					.filter((c) => !c.blank || c.sessionId === sessionId || c.sessionId === pinnedSessionId)
 					.sort((a, b) => b.updatedAt - a.updatedAt)
-					.map((c) => ({
-						id: c.sessionId,
-						// 标题优先级：本地面板起的可读标题 > DSH session/title > 无（UI 用 id 前 8 位兜底）
-						title: localTitles.get(c.sessionId) ?? knownTitles.get(c.sessionId) ?? null,
-						updatedAt: new Date(c.updatedAt).toISOString()
-					}))
+					.map((c) => {
+						const launchModel = sessionLaunchModel(c.sessionId);
+						return {
+							id: c.sessionId,
+							// 标题优先级：本地面板起的可读标题 > DSH session/title > 无（UI 用 id 前 8 位兜底）
+							title: localTitles.get(c.sessionId) ?? knownTitles.get(c.sessionId) ?? null,
+							updatedAt: new Date(c.updatedAt).toISOString(),
+							agent: launchModel?.agent,
+							model: launchModel?.model,
+							reasoningEffort: launchModel?.reasoningEffort,
+							launched: !c.blank
+						};
+					})
 			);
 		},
 		async openChat(id) {
@@ -407,6 +452,22 @@ export function nativeSessionBridge(): AcpBridge | undefined {
 			} catch (e) {
 				return { ok: false, error: String((e as Error).message || e) };
 			}
+		},
+		async renameChat(id, title) {
+			const name = String(title || '')
+				.trim()
+				.slice(0, 120);
+			if (!name) return { ok: false, error: '标题不能为空' };
+			if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: '未知的 Typwriter 对话' };
+			setLocalTitle(id, name);
+			knownTitles.set(id, name);
+			return { ok: true };
+		},
+		async forgetChat(id) {
+			if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: '未知的 Typwriter 对话' };
+			if (id === sessionId) return { ok: false, error: '不能移除当前对话' };
+			hideTypwriterSession(id);
+			return { ok: true };
 		},
 		close() {
 			// 会话本体保留在 DSH（侧栏继续可见可续聊）；这里只断开自己的事件流

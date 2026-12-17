@@ -25,6 +25,7 @@
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { agentSession } from '../../agentSession.svelte';
+	import { setSessionLaunchModel } from '../../sessionMetadata';
 	import type { AgentCommand, Attached, ConfigOption, ContextUsage, PastedImage } from '../../agentPanel.types';
 
 	type Props = {
@@ -113,7 +114,7 @@
 	// ---- 模型 / 思考强度 ----
 	// 两条数据源，按宿主择一：
 	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
-	//   一致），切换走 session/selectModel 作用于当前会话，立即生效
+	//   一致）；未启动的会话选模型，已启动的会话保持原模型，选择只改新对话的默认值
 	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
 	type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: string[] | null };
 	type ModelSel = { provider: string | null; model: string | null; reasoningEffort: string | null };
@@ -165,13 +166,32 @@
 	});
 	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
 		if (!modelData) return;
-		// 原生：作用于当前会话（agentSession.chat 即 sessionId），立即生效
+		const next = { ...modelData.current, ...patch };
+		const currentChat = agentSession.chats.find((chat) => chat.id === agentSession.chat);
+		// 已启动的 DSH 会话锁定模型；此处只更新新对话的默认值，不改写当前会话。
+		if (nativeSession?.selectModel && agentSession.chat && currentChat?.launched) {
+			const api = (window as unknown as { texpileAgent?: { setModel?: (s: Partial<ModelSel>) => Promise<{ current?: ModelSel }> } })
+				.texpileAgent;
+			if (!api?.setModel) return;
+			try {
+				const r = await api.setModel(next);
+				modelData = { ...modelData, current: r?.current ?? next };
+			} catch {
+				/* keep the current selection when the host rejects a default change */
+			}
+			return;
+		}
+		// 空白 DSH 会话可在第一轮前选择启动模型。
 		if (nativeSession?.selectModel && agentSession.chat) {
 			try {
-				const next = { ...modelData.current, ...patch };
 				const r = await nativeSession.selectModel(agentSession.chat, patch);
-				if (r?.selected) modelData = { ...modelData, current: r.selected };
-				else modelData = { ...modelData, current: next };
+				const selected = r?.selected ?? next;
+				modelData = { ...modelData, current: selected };
+				setSessionLaunchModel(agentSession.chat, {
+					agent: selected.provider,
+					model: selected.model,
+					reasoningEffort: selected.reasoningEffort
+				});
 			} catch {
 				/* 会话可能刚切换：保持现状 */
 			}
@@ -244,7 +264,27 @@
 			}
 		];
 	});
-	const currentModelLabel = $derived(modelData?.current.model ?? '模型');
+	const currentModelLabel = $derived.by(() => {
+		const cur = modelData?.current;
+		if (!cur?.provider) return '模型';
+		if (!cur.model || cur.model === 'default') return cur.provider;
+		const name = modelData?.models.find((x) => x.provider === cur.provider && x.id === cur.model)?.name ?? cur.model;
+		return `${cur.provider} · ${name}`;
+	});
+	const chatRunsOn = $derived.by(() => {
+		const chat = agentSession.chats.find((item) => item.id === agentSession.chat);
+		const current = modelData?.current;
+		if (!chat?.launched || !current?.provider) return '';
+		if (!chat.agent) return '本对话的启动模型未记录；模型选择仅影响新对话';
+		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
+		const currentModel = current.model && current.model !== 'default' ? current.model : null;
+		if (chat.agent === current.provider && chatModel === currentModel && (chat.reasoningEffort ?? null) === current.reasoningEffort)
+			return '';
+		const name = chatModel
+			? (modelData?.models.find((x) => x.provider === chat.agent && x.id === chatModel)?.name ?? chatModel)
+			: '默认模型';
+		return `本对话仍使用 ${chat.agent} · ${name}；上面的模型选择从新对话开始生效`;
+	});
 	const currentEffortLabel = $derived.by(() => {
 		const e = modelData?.current.reasoningEffort;
 		return e ? `思考 ${EFFORT_LABELS[e] ?? e}` : '思考 默认';
@@ -325,6 +365,9 @@
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
+		{#if chatRunsOn}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{chatRunsOn}</p>
+		{/if}
 		<div class="mt-1.5 flex h-6 items-center gap-1">
 			<AgentAddMenu
 				agent={props.agent}
@@ -334,7 +377,7 @@
 				onAttachFile={() => (detached = null)}
 			/>
 			{#if modelData && modelGroups.length}
-				<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->
+				<!-- 模型 / 思考强度：已启动的会话锁定启动模型，选择改新会话默认值 -->
 				<MenuDropdown
 					groups={modelGroups}
 					placement="bottom-start"
@@ -347,7 +390,7 @@
 						<button
 							{...attrs}
 							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'切换模型（新对话生效）'}
+							use:tip={'切换模型（新对话生效；已开始的对话保持启动模型）'}
 						>
 							<span class="max-w-28 truncate">{currentModelLabel}</span>
 							<ChevronDown class="size-3 shrink-0" />
@@ -363,7 +406,7 @@
 						<button
 							{...attrs}
 							class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
-							use:tip={'思考强度（新对话生效）'}
+							use:tip={'思考强度（新对话生效；已开始的对话保持启动模型）'}
 						>
 							<span class="max-w-24 truncate">{currentEffortLabel}</span>
 							<ChevronDown class="size-3 shrink-0" />

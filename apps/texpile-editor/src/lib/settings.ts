@@ -102,6 +102,8 @@ export type AppSettings = {
 	aiAgentCommand: string;
 	/** each preset agent's --model for Refine, one of the ids it lists; missing or '' = its own default */
 	aiAgentModels: Record<string, string>;
+	/** model used only for independent, review-before-write Typst selection edits; null follows DSH's default */
+	selectionEditModel: { provider: string; model: string } | null;
 	/** the agent the dock's Agent tab talks to over ACP, of those it offers; '' until one is picked. Main reads it, see
 	 *  electron/src/ai/acp */
 	agentPanel: '' | 'codex' | 'claude' | 'opencode' | 'copilot' | 'gemini' | 'dsh' | 'custom';
@@ -167,6 +169,7 @@ const DEFAULTS: AppSettings = {
 	refineAgents: null,
 	aiAgentCommand: '',
 	aiAgentModels: {},
+	selectionEditModel: null,
 	agentPanel: '',
 	agentPanelAgents: null,
 	agentPanelCommand: '',

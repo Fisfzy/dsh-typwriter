@@ -8,6 +8,7 @@ import { box } from '$lib/runes/box.svelte';
 import { toLf } from '$lib/workspace/edits/lineEndings';
 import { joinPath, relativeInside, samePath } from '$lib/workspace/fileSystem';
 import { workspaceRoot } from '$lib/workspace/workspaceStore';
+import { settings } from '$lib/settings';
 
 export type RegionPayload = PaperRegion & { file: string; source?: string };
 
@@ -63,7 +64,13 @@ export async function sendRegionEdit(region: RegionPayload, intent: string, high
 		if (!span || (region.source !== undefined && region.source !== snapshot)) throw new Error('选区已变化，请重新选择');
 		const before = snapshot.slice(span.from, span.to);
 		if (!before.trim()) throw new Error('请选择有内容的区域');
-		const result = await bridge.run(id, paperProposalPrompt(snapshot, span, intent, file), PAPER_PROPOSAL_SYSTEM, 'dsh');
+		const result = await bridge.run(
+			id,
+			paperProposalPrompt(snapshot, span, intent, file),
+			PAPER_PROPOSAL_SYSTEM,
+			'dsh',
+			settings.current.selectionEditModel
+		);
 		if (!isCurrent()) return;
 		if (!result.ok) {
 			if (result.cancelled) return;
