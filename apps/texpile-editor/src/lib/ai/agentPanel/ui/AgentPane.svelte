@@ -5,6 +5,9 @@
 	import { Bot, History, MessageSquarePlus, X } from '@lucide/svelte';
 	import { Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 	import AgentPanel from './AgentPanel.svelte';
+	import AgentPaperBinding from './AgentPaperBinding.svelte';
+	import { paperAssistant } from '$lib/workspace/paperAssistant.svelte';
+	import { workspaceRoot } from '$lib/workspace/workspaceStore';
 	import AgentHistoryList from './AgentHistoryList.svelte';
 	import { agentSession, restartAgentSession } from '../agentSession.svelte';
 	import { agentUnavailable } from '../agentAvailability';
@@ -20,6 +23,7 @@
 	let { width = 420, onStartResize, onResizeByKey, onClose }: Props = $props();
 
 	const blocked = $derived(agentUnavailable());
+	const paperTask = $derived(paperAssistant.task?.root === workspaceRoot.current ? paperAssistant.task : null);
 	const agentName = $derived(agentSession.agent ? agentLabel(agentSession.agent) : null);
 </script>
 
@@ -81,6 +85,11 @@
 			<X class="size-4" />
 		</button>
 	</header>
+	{#if paperTask}
+		{#key paperTask}
+			<AgentPaperBinding root={paperTask.root} request={paperTask.request} onClose={() => (paperAssistant.task = null)} />
+		{/key}
+	{/if}
 	{#if blocked}
 		<div class="text-muted p-3 text-xs">
 			{blocked === 'desktop'
