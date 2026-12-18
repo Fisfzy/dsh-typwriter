@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { findOnPath, toolEnv } from './programs.js';
+import { extraDirsOf, findOnPath, toolEnv } from './programs.js';
 import { dshHome } from './state.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.texpile', '.workbuddy', 'out', 'output', '__pycache__']);
@@ -49,8 +49,12 @@ export class AcpHost {
     this.emit = emit;
     this.binDir = options.binDir;
     this.command = options.command || 'dsh';
+    this.spawn = options.spawn || spawn;
     this.argsFor = options.argsFor || (() => ['--profile', 'acp']);
     this.workspace = options.workspace || (() => null);
+    this.getExtraDirs = options.getExtraDirs || (() => []);
+    this.mcpServer = options.mcpServer || null;
+    this.logger = options.logger;
 
     this.child = null;
     this.buf = '';
@@ -60,17 +64,30 @@ export class AcpHost {
     this.sessionId = null;
     this.cwd = null;
     this.starting = null;
+    this.supportsHttpMcp = false;
     this.configOptions = [];
   }
 
+  async #mcpServers() {
+    if (!this.supportsHttpMcp || !this.mcpServer) return [];
+    try {
+      const server = await this.mcpServer();
+      return server ? [server] : [];
+    } catch (error) {
+      this.logger?.write?.(`[acp] built-in Typwriter tools unavailable: ${String(error?.message || error)}`);
+      return [];
+    }
+  }
+
   #env() {
-    if (process.platform !== 'win32') return toolEnv(this.binDir);
+    const extraDirs = extraDirsOf(this.getExtraDirs);
+    if (process.platform !== 'win32') return toolEnv(this.binDir, [], extraDirs);
     const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
     const npmDir = join(process.env.APPDATA || '', 'npm');
     return toolEnv(this.binDir, [
       ...(existsSync(npmDir) ? [npmDir] : []),
       join(sysRoot, 'System32')
-    ]);
+    ], extraDirs);
   }
 
   /** dsh 是否可用（面板的 detect()） */
@@ -226,7 +243,7 @@ export class AcpHost {
 
     let child;
     try {
-      child = spawn(this.command, this.argsFor(), {
+      child = this.spawn(this.command, this.argsFor(), {
         cwd,
         env: this.#env(),
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -265,10 +282,11 @@ export class AcpHost {
       this.closing = false;
     });
 
+    let initialized;
     try {
       // 冷启动装载 profile 的全部插件（用户装了 20+ 个）实测 9-16s：30s 默认超时贴着边，
       // 机器忙时直接误杀，放宽到 60s
-      await this.#request(
+      initialized = await this.#request(
         'initialize',
         {
           protocolVersion: 1,
@@ -284,7 +302,12 @@ export class AcpHost {
     }
 
     try {
-      const res = await this.#request('session/new', { cwd, mcpServers: [] }, 60000);
+      this.supportsHttpMcp = !!initialized?.agentCapabilities?.mcpCapabilities?.http;
+      if (this.mcpServer && !this.supportsHttpMcp) {
+        this.logger?.write?.('[acp] DSH did not advertise HTTP MCP support; built-in Typwriter tools are unavailable');
+      }
+      const mcpServers = await this.#mcpServers();
+      const res = await this.#request('session/new', { cwd, mcpServers }, 60000);
       this.sessionId = res?.sessionId ?? null;
       if (!this.sessionId) throw new Error('session/new 未返回 sessionId');
       this.configOptions = Array.isArray(res?.configOptions) ? res.configOptions : [];
@@ -419,7 +442,8 @@ export class AcpHost {
 
   async openChat(id) {
     try {
-      const res = await this.#request('session/resume', { sessionId: id, cwd: this.cwd, mcpServers: [] });
+      const mcpServers = await this.#mcpServers();
+      const res = await this.#request('session/resume', { sessionId: id, cwd: this.cwd, mcpServers });
       this.sessionId = res?.sessionId ?? id;
       this.emit('acp:event', { type: 'state', state: 'ready', chat: this.sessionId });
       return { ok: true };

@@ -8,14 +8,56 @@
 // 装好）→ 解包 → 落到 <插件>/bin/，并把进度和结果用 SSE 广播给面板（契约见 app.d.ts 的
 // TinymistInstallStep / TinymistInstallResult）。
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** 与随包测试过的那两份对齐（bin/ 里的 tinymist v0.15.12 / typst 0.15.1） */
-const TINYMIST_VERSION = '0.15.12';
-const TYPST_VERSION = '0.15.1';
+export const TINYMIST_VERSION = '0.15.12';
+export const TYPST_VERSION = '0.15.1';
+
+export const PINNED_SHA256 = Object.freeze({
+	'tinymist-x86_64-pc-windows-msvc.zip': '7dfa68a764363bf825871c7d0ea302b6590a33b5b3ae43585e34d04296e987b1',
+	'tinymist-aarch64-pc-windows-msvc.zip': 'c97b019b99be096000352975fff5ac5e7d6c58c31b63af3712091768f9dec455',
+	'tinymist-x86_64-unknown-linux-gnu.tar.gz': '95f98715f2bc3ecff528124dd691db074c15de1fe0ed2dfa8be43dda6dbbb967',
+	'tinymist-aarch64-unknown-linux-gnu.tar.gz': 'd75cabad569b8fc7d24fa326a36ce0c2e3a287c5a4f66204c1fc302185225678',
+	'tinymist-aarch64-apple-darwin.tar.gz': '5f77362580b0bfc8a31b47718dfe3f426ce854d59f04030ade398f1926167b06',
+	'tinymist-x86_64-apple-darwin.tar.gz': '557a9febd4320b190970ca37b8536e3789c853dcf4b435828c355b3fdb967e9d',
+	'typst-x86_64-pc-windows-msvc.zip': '19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736',
+	'typst-aarch64-pc-windows-msvc.zip': '4ab28e1b71ec3184d38d580ab797f499b6770d952b6b19167be5cea5c2662e14',
+	'typst-x86_64-unknown-linux-musl.tar.xz': 'a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c',
+	'typst-aarch64-unknown-linux-musl.tar.xz': '5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee',
+	'typst-aarch64-apple-darwin.tar.xz': '48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a',
+	'typst-x86_64-apple-darwin.tar.xz': '7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa'
+});
+
+export async function sha256File(filePath) {
+	return new Promise((resolve, reject) => {
+		const hash = createHash('sha256');
+		const stream = createReadStream(filePath);
+		stream.on('data', (chunk) => hash.update(chunk));
+		stream.on('end', () => resolve(hash.digest('hex')));
+		stream.on('error', reject);
+	});
+}
+
+export async function verifyArchiveSha256(filePath, assetName, checksums = PINNED_SHA256) {
+	const expected = checksums?.[assetName];
+	if (!expected || !/^[a-f0-9]{64}$/i.test(expected)) {
+		await rm(filePath, { force: true }).catch(() => {});
+		throw Object.assign(new Error(`Missing pinned SHA-256 digest for ${assetName}`), { reason: 'checksum' });
+	}
+	const actual = await sha256File(filePath);
+	const expectedBuf = Buffer.from(expected.toLowerCase(), 'hex');
+	const actualBuf = Buffer.from(actual.toLowerCase(), 'hex');
+	if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+		await rm(filePath, { force: true }).catch(() => {});
+		throw Object.assign(new Error(`SHA-256 verification failed for ${assetName}`), { reason: 'checksum' });
+	}
+	return actual;
+}
 
 const TINYMIST_REPO = 'Myriad-Dreamin/tinymist';
 const TYPST_REPO = 'typst/typst';
@@ -189,11 +231,17 @@ async function findBinary(dir, name) {
 	return null;
 }
 
-/** 跑一次 --version 拿到版本号；跑不起来 = 这份二进制在这个平台上不能用 */
+/** 跑一次 --version 拿到版本号；不可执行的文件也视为不可用。 */
 function probeVersion(exe) {
 	return new Promise((resolve) => {
 		let out = '';
-		const child = spawn(exe, ['--version'], { windowsHide: true });
+		let child;
+		try {
+			child = spawn(exe, ['--version'], { windowsHide: true });
+		} catch {
+			resolve({ ok: false, out: '' });
+			return;
+		}
 		const timer = setTimeout(() => child.kill(), 15000);
 		child.stdout?.on('data', (c) => (out += c));
 		child.stderr?.on('data', (c) => (out += c));
@@ -225,12 +273,13 @@ const CANCELLED = Symbol('cancelled');
  * forget() 掉缓存再重新探测，避免「装好了但界面还显示未安装」。
  */
 export class TinymistInstaller {
-	constructor({ binDir, emit, logger, probe, forget }) {
+	constructor({ binDir, emit, logger, probe, forget, beforeRemove }) {
 		this.binDir = binDir;
 		this.emit = emit || (() => {});
 		this.logger = logger;
 		this.probe = probe;
 		this.forget = forget;
+		this.beforeRemove = beforeRemove;
 		this.running = null;
 		this.abort = null;
 		this.step = null;
@@ -246,7 +295,7 @@ export class TinymistInstaller {
 		return {
 			pinned: TINYMIST_VERSION,
 			supported: this.supported,
-			installed: info ? { command: info.command, version: info.version, typstVersion: info.typstVersion } : null,
+			installed: info?.command ? { command: info.command, version: info.version, typstVersion: info.typstVersion } : null,
 			step: this.step
 		};
 	}
@@ -263,9 +312,9 @@ export class TinymistInstaller {
 	}
 
 	async install() {
-		// 已经在位就直接成功：UI 只在缺失时露按钮，但重进面板可能重复点
+		// Only a verified executable counts as installed.
 		const now = await this.probe?.();
-		if (now) return { ok: true, command: now.command, version: now.version, typstVersion: now.typstVersion };
+		if (now?.command) return { ok: true, command: now.command, version: now.version, typstVersion: now.typstVersion };
 		if (this.running) return this.running;
 
 		const target = targetFor();
@@ -320,7 +369,7 @@ export class TinymistInstaller {
 
 			this.forget?.();
 			const info = await this.probe?.();
-			if (!info) {
+			if (!info?.command) {
 				return this.#finish({
 					ok: false,
 					reason: 'broken',
@@ -377,8 +426,10 @@ export class TinymistInstaller {
 
 		step({ phase: 'verify', received: archiveBytes, total: archiveBytes });
 		if (asset.size && archiveBytes !== asset.size) {
+			await rm(archive, { force: true }).catch(() => {});
 			throw Object.assign(new Error(`大小不符：期望 ${asset.size}，实际 ${archiveBytes}`), { reason: 'checksum' });
 		}
+		await verifyArchiveSha256(archive, asset.name);
 
 		step({ phase: 'extract', received: archiveBytes, total: archiveBytes });
 		const dir = join(work, `x-${exeName}`);
@@ -392,6 +443,7 @@ export class TinymistInstaller {
 		}
 
 		const dest = join(this.binDir, exeName);
+		if (!quiet) await this.beforeRemove?.();
 		await copyFile(found, dest);
 		if (process.platform !== 'win32') await chmod(dest, 0o755);
 
@@ -401,17 +453,17 @@ export class TinymistInstaller {
 	}
 
 	async remove() {
-		const names = ['tinymist.exe', 'tinymist', 'typst.exe', 'typst'];
-		let removed = 0;
-		for (const n of names) {
-			await rm(join(this.binDir, n), { force: true }).then(
-				() => removed++,
-				() => {}
-			);
+		await this.beforeRemove?.();
+		const left = [];
+		for (const name of ['tinymist.exe', 'tinymist', 'typst.exe', 'typst']) {
+			const target = join(this.binDir, name);
+			await rm(target, { force: true }).catch(() => {});
+			if (await stat(target).then(() => true, () => false)) left.push(name);
 		}
 		this.forget?.();
-		const info = await this.probe?.();
-		if (info) return { ok: false, reason: 'disk', detail: '还有别的 tinymist 在 PATH 上，移除插件自带的之后依然可用。' };
+		if (left.length) {
+			return { ok: false, reason: 'disk', detail: `未能删除 ${left.join('、')}：文件正在被使用，请关闭预览和终端后重试。` };
+		}
 		return { ok: true };
 	}
 }

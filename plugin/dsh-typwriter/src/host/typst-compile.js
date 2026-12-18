@@ -10,12 +10,53 @@
 // 出片路径跟着项目配置走：.texpile/config.json 的 outputs.pdf，没配才回落到
 // output/<main 名>.pdf（与 buildTypstCommand 同一套约定）。
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative } from 'node:path';
-import { findTinymist, toolEnv } from './programs.js';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { extraDirsOf, findTinymist, toolEnv } from './programs.js';
 
 /** 一次编译最长等多久（大论文 + 冷启动 + 杀毒软件首扫）；超时按失败处理 */
 const TIMEOUT_MS = 180_000;
+
+function within(root, target) {
+  const rel = relative(root, target);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+async function safeOutputPath(root, input) {
+  const rootReal = await realpath(root);
+  const target = resolve(isAbsolute(input) ? input : join(rootReal, input));
+  if (!within(rootReal, target)) throw new Error('Output path must stay inside the project root');
+  const parent = dirname(target);
+  const segments = relative(rootReal, parent).split(sep).filter(Boolean);
+  let current = rootReal;
+  for (const segment of segments) {
+    current = join(current, segment);
+    try {
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error('Output path cannot traverse links or non-directories');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      await mkdir(current).catch((mkdirError) => {
+        if (mkdirError?.code !== 'EEXIST') throw mkdirError;
+      });
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error('Output path cannot traverse links or non-directories');
+    }
+  }
+  ensureWithin(rootReal, await realpath(parent));
+  try {
+    const info = await lstat(target);
+    if (info.isSymbolicLink() || !info.isFile()) throw new Error('Output target must be a regular file');
+    ensureWithin(rootReal, await realpath(target));
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+  return target;
+}
+
+function ensureWithin(root, target) {
+  if (!within(root, target)) throw new Error('Output path must stay inside the project root');
+}
 
 /** 报错正文只带末尾几行，够用户看出是哪一处 */
 function detailOf(output) {
@@ -27,10 +68,11 @@ function detailOf(output) {
 }
 
 export class TypstProjectCompiler {
-  constructor({ binDir, logger, store }) {
+  constructor({ binDir, logger, store, getExtraDirs = () => [] }) {
     this.binDir = binDir;
     this.logger = logger;
     this.store = store;
+    this.getExtraDirs = getExtraDirs;
     /** root -> 最近一次出片的 promise（同一目录排队，各拿各的结果） */
     this.jobs = new Map();
   }
@@ -40,11 +82,11 @@ export class TypstProjectCompiler {
    * @param {string} root 工作区根目录
    * @param {{ saved?: string }} [opts] 触发这次出片的已保存文件（项目没配 main 时用它兜底）
    */
-  compile(root, { saved } = {}) {
+  compile(root, { saved, mainOverride, outputOverride, confinePaths = false, ignoreProjectConfig = false } = {}) {
     const prev = this.jobs.get(root) ?? Promise.resolve();
     const next = prev
       .catch(() => undefined)
-      .then(() => this.#run(root, saved))
+      .then(() => this.#run(root, { saved, mainOverride, outputOverride, confinePaths, ignoreProjectConfig }))
       .catch((e) => ({ ok: false, error: 'compile-failed', detail: String(e?.message || e), ms: 0 }));
     this.jobs.set(root, next);
     void next.finally(() => {
@@ -53,15 +95,17 @@ export class TypstProjectCompiler {
     return next;
   }
 
-  async #run(root, saved) {
+  async #run(root, options) {
     const started = Date.now();
-    const cfg = await this.#config(root, saved);
+    const cfg = await this.#config(root, options.saved, options.mainOverride, options.ignoreProjectConfig, options.confinePaths);
     // 当前工作区没有 Typst 主文件：没有 PDF 可出，界面据此安静跳过
     if (!cfg.main) return { ok: false, error: 'no-main', ms: Date.now() - started };
     const stem = cfg.main.replace(/\\/g, '/').split('/').pop().replace(/\.[^.]+$/, '');
-    const out = cfg.pdf ? (isAbsolute(cfg.pdf) ? cfg.pdf : join(root, cfg.pdf)) : join(root, 'output', `${stem}.pdf`);
+    const projectRoot = options.confinePaths ? await realpath(root) : root;
+    const configuredOut = options.outputOverride || (cfg.pdf ? (isAbsolute(cfg.pdf) ? cfg.pdf : join(root, cfg.pdf)) : join(root, 'output', `${stem}.pdf`));
+    const out = options.confinePaths ? await safeOutputPath(root, configuredOut) : configuredOut;
     const outDir = dirname(out);
-    await mkdir(outDir, { recursive: true });
+    if (!options.confinePaths) await mkdir(outDir, { recursive: true });
     const { code, output, spawned } = await this.#exec(root, cfg.main, out);
     const ms = Date.now() - started;
     try {
@@ -69,7 +113,7 @@ export class TypstProjectCompiler {
     } catch {
       /* 日志写不了不影响出片 */
     }
-    const rel = (p) => (isAbsolute(p) ? p.slice(root.length + 1) : p).replace(/\\/g, '/');
+    const rel = (p) => (isAbsolute(p) ? relative(projectRoot, p) : p).replace(/\\/g, '/');
     this.logger?.write?.(`[typst-compile] tinymist compile ${cfg.main} -> ${rel(out)} exit=${code} ${ms}ms`);
     if (code === 0) return { ok: true, pdf: out, rel: rel(out), main: cfg.main, ms };
     if (!spawned) return { ok: false, error: 'unsupported', detail: 'tinymist 未安装', ms };
@@ -77,28 +121,46 @@ export class TypstProjectCompiler {
   }
 
   /** 主文件与出片路径：项目配置优先，读不到就用刚保存的这个 .typ + 应用默认的 output/ */
-  async #config(root, saved) {
+  async #config(root, saved, mainOverride, ignoreProjectConfig, confinePaths) {
+    const projectRoot = confinePaths ? await realpath(root) : root;
     let cfg = {};
-    try {
-      cfg = JSON.parse(await readFile(join(root, '.texpile', 'config.json'), 'utf8')) ?? {};
-    } catch {
-      /* 没有项目配置就走兜底 */
+    if (!ignoreProjectConfig) {
+      try {
+        cfg = JSON.parse(await readFile(join(root, '.texpile', 'config.json'), 'utf8')) ?? {};
+      } catch {
+        /* 没有项目配置就走兜底 */
+      }
     }
-    const fallback = typeof saved === 'string' && /\.typ$/i.test(saved) ? relative(root, saved).replace(/\\/g, '/') : '';
-    const mainRaw = typeof cfg?.main === 'string' && /\.typ$/i.test(cfg.main) ? cfg.main : fallback;
+    const fallback = typeof saved === 'string' && /\.typ$/i.test(saved) ? saved : '';
+    const mainRaw = typeof mainOverride === 'string' && /\.typ$/i.test(mainOverride)
+      ? mainOverride
+      : typeof cfg?.main === 'string' && /\.typ$/i.test(cfg.main) ? cfg.main : fallback;
     // main 可以写成绝对路径：tinymist 在 root 下跑，交给它的一律是 root 相对路径
-    const main = mainRaw && isAbsolute(mainRaw) ? relative(root, mainRaw).replace(/\\/g, '/') : mainRaw;
+    let main = mainRaw;
+    if (confinePaths && main) {
+      const candidate = isAbsolute(main) ? main : resolve(projectRoot, main);
+      const candidateParent = await realpath(dirname(candidate));
+      const candidateFromParent = resolve(candidateParent, basename(candidate));
+      if (!within(projectRoot, candidateFromParent)) throw new Error('Input path must stay inside the project root');
+      const mainReal = await realpath(candidate);
+      if (!within(projectRoot, mainReal)) throw new Error('Input path must stay inside the project root');
+      main = relative(projectRoot, mainReal).replace(/\\/g, '/');
+    } else if (main && isAbsolute(main)) {
+      main = relative(projectRoot, main).replace(/\\/g, '/');
+    }
     const pdf = typeof cfg?.outputs?.pdf === 'string' && cfg.outputs.pdf.trim() ? cfg.outputs.pdf.trim() : null;
     return { main, pdf };
   }
 
   #exec(root, main, out) {
-    const command = findTinymist(this.binDir)?.command ?? 'tinymist';
-    const env = toolEnv(this.binDir);
+    const extraDirs = extraDirsOf(this.getExtraDirs);
+    const command = findTinymist(this.binDir, false, extraDirs)?.command ?? 'tinymist';
+    const env = toolEnv(this.binDir, [], extraDirs);
     return new Promise((resolve) => {
       let output = '';
       let spawned = false;
       let settled = false;
+      let timer;
       const done = (code) => {
         if (settled) return;
         settled = true;
@@ -113,7 +175,7 @@ export class TypstProjectCompiler {
         done(-1);
         return;
       }
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         this.logger?.write?.(`[typst-compile] timed out after ${TIMEOUT_MS} ms: ${main}`);
         child.kill();
         done(-1);
