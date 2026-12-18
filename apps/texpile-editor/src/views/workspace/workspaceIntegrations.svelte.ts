@@ -193,6 +193,8 @@ export class WorkspaceIntegrations {
 				openCompareTab,
 				openFile: (path) => d.nav().openFileAtLine(path, 1),
 				writeText: (p, content) => fileService.writeText(p, content),
+				paperText: (p) => d.editFlow().saver.textOf(p),
+				applyPaperProposal: (p, expected, next, stillValid) => d.editFlow().saver.replaceIfUnchanged(p, expected, next, stillValid),
 				flushPendingSave: () => d.editFlow().saver.flushAndWait(),
 				selection: () => selectedSpan({ comments: d.comments, doc: d.wsdoc.doc, modes: d.wsdoc.modes, kind: () => d.wsdoc.doc.kind })
 			})

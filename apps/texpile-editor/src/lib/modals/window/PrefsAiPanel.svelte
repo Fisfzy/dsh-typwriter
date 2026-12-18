@@ -8,6 +8,7 @@
 	import McpSetupModal from './McpSetupModal.svelte';
 	import CheckChoiceList from './CheckChoiceList.svelte';
 	import AgentModelChoice from './AgentModelChoice.svelte';
+	import SelectionEditModelChoice from './SelectionEditModelChoice.svelte';
 	import AgentAssetPicker from './AgentAssetPicker.svelte';
 	import McpManager from './McpManager.svelte';
 	import AgentPanelPrefs from '$lib/ai/agentPanel/ui/AgentPanelPrefs.svelte';
@@ -279,6 +280,9 @@
 			</div>
 		{/if}
 	{/each}
+	<div class={ROW}>
+		<SelectionEditModelChoice />
+	</div>
 
 	<AgentPanelPrefs />
 </div>

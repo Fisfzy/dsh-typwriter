@@ -27,6 +27,8 @@
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { agentSession } from '../../agentSession.svelte';
+	import { modelOptionGroups, updateSessionModel } from '../../sessionModel';
+	import type { ModelEntry, ModelSelection as ModelSel, NativeSessionApi } from '../../sessionModel';
 	import type { AgentCommand, Attached, ConfigOption, ContextUsage, PastedImage } from '../../agentPanel.types';
 
 	type Props = {
@@ -114,32 +116,29 @@
 	// ---- 模型 / 思考强度 ----
 	// 两条数据源，按宿主择一：
 	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
-	//   一致），切换走 session/selectModel 作用于当前会话，立即生效
+	//   一致）；空白会话可设置启动模型，已启动会话保持原模型
 	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
-	type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: CatalogEffort[] | null };
-	type ModelSel = { provider: string | null; model: string | null; reasoningEffort?: string | null };
-	type NativeSessionApi = {
-		modelCatalog?: () => Promise<{
-			default: ModelSel;
-			groups?: Array<{
-				id: string;
-				name?: string;
-				models?: Array<{ id: string; name?: string; reasoning?: { efforts?: CatalogEffort[] } }>;
-			}>;
-		}>;
-		selectModel?: (
-			sessionId: string,
-			sel: { provider: string; model: string; reasoningEffort?: string }
-		) => Promise<{ selected: ModelSel }>;
-	};
-	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: string[] } | null>(null);
+	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] } | null>(null);
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
+	const currentChat = $derived.by(() => agentSession.chats.find((chat) => chat.id === agentSession.chat));
+	async function loadAgentModelInfo(current?: ModelSel): Promise<boolean> {
+		const load = (
+			window as unknown as {
+				texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] }> };
+			}
+		).texpileAgent?.modelInfo;
+		if (!load) return false;
+		const result = await load().catch(() => null);
+		if (!result || !Array.isArray(result.models)) return false;
+		modelData = { ...result, current: current ?? result.current };
+		return true;
+	}
 
 	$effect(() => {
 		if (nativeSession?.modelCatalog) {
 			void nativeSession
 				.modelCatalog()
-				.then((c) => {
+				.then(async (c) => {
 					const models: ModelEntry[] = [];
 					for (const g of c.groups ?? []) {
 						for (const m of g.models ?? []) {
@@ -152,49 +151,28 @@
 							});
 						}
 					}
-					modelData = { models, current: c.default ?? { provider: null, model: null, reasoningEffort: null }, efforts: [] };
+					const current = c.default ?? { provider: null, model: null, reasoningEffort: null };
+					if (models.length) {
+						modelData = { models, current, efforts: [] };
+						return;
+					}
+					if (!(await loadAgentModelInfo(current))) modelData = { models, current, efforts: [] };
 				})
-				.catch(() => {});
+				.catch(() => void loadAgentModelInfo());
 			return;
 		}
-		void (
-			window as unknown as { texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: string[] }> } }
-		).texpileAgent
-			?.modelInfo?.()
-			.then(
-				(r) =>
-					(modelData = r && r.models ? r : { models: [], current: { provider: null, model: null, reasoningEffort: null }, efforts: [] })
-			)
-			.catch(() => {});
+		void loadAgentModelInfo();
 	});
 	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
 		if (!modelData) return;
-		// 原生：作用于当前会话（agentSession.chat 即 sessionId），立即生效
-		if (nativeSession?.selectModel && agentSession.chat) {
-			const provider = patch.provider ?? modelData.current.provider;
-			const model = patch.model ?? modelData.current.model;
-			if (!provider || !model) return;
-			try {
-				const r = await nativeSession.selectModel(agentSession.chat, {
-					provider,
-					model,
-					reasoningEffort: patch.reasoningEffort ?? undefined
-				});
-				if (r?.selected) modelData = { ...modelData, current: r.selected };
-			} catch {
-				/* 会话可能刚切换：保持现状 */
-			}
-			return;
-		}
-		const api = (window as unknown as { texpileAgent?: { setModel?: (s: Partial<ModelSel>) => Promise<{ current: ModelSel }> } })
-			.texpileAgent;
-		if (!api?.setModel) return;
-		try {
-			const r = await api.setModel(patch);
-			if (r?.current) modelData = { ...modelData, current: r.current };
-		} catch {
-			/* 落盘失败：保持现状 */
-		}
+		const current = await updateSessionModel({
+			current: modelData.current,
+			patch,
+			sessionId: agentSession.chat,
+			launched: currentChat?.launched,
+			selectSessionModel: nativeSession?.selectModel
+		});
+		if (current) modelData = { ...modelData, current };
 	}
 	// 当前模型的可选思考强度：原生目录按模型声明（无则隐藏强度菜单），ACP 回落用全局四档
 	const currentEfforts = $derived.by(() => {
@@ -215,31 +193,7 @@
 		selectPermission(preset);
 	}
 	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
-	const GROUP_VISIBLE = 8;
-	const modelGroups = $derived.by(() => {
-		const cur = modelData?.current;
-		const byProvider = new Map<string, ModelEntry[]>();
-		for (const m of modelData?.models ?? []) {
-			if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-			byProvider.get(m.provider)!.push(m);
-		}
-		return [...byProvider.entries()].map(([provider, list]) => {
-			function option(m: ModelEntry) {
-				return {
-					value: `${m.provider}::${m.id}`,
-					label: m.name,
-					checked: cur?.provider === m.provider && cur?.model === m.id
-				};
-			}
-			const visible = list.slice(0, GROUP_VISIBLE).map(option);
-			const rest = list.slice(GROUP_VISIBLE).map(option);
-			return {
-				label: `${provider}${list.length > GROUP_VISIBLE ? `（${list.length}）` : ''}`,
-				options: visible,
-				...(rest.length ? { more: { label: '更多模型', options: rest } } : {})
-			};
-		});
-	});
+	const modelGroups = $derived(modelOptionGroups(modelData?.models ?? [], modelData?.current));
 	const effortGroups = $derived.by(() => {
 		const cur = modelData?.current.reasoningEffort ?? null;
 		return [
@@ -252,10 +206,34 @@
 			}
 		];
 	});
-	const currentModelLabel = $derived(modelData?.current.model ?? '模型');
+	const currentModelLabel = $derived.by(() => {
+		const cur = modelData?.current;
+		if (!cur?.provider) return '模型';
+		if (!cur.model || cur.model === 'default') return cur.provider;
+		const name = modelData?.models.find((model) => model.provider === cur.provider && model.id === cur.model)?.name ?? cur.model;
+		return `${cur.provider} · ${name}`;
+	});
 	const currentEffortLabel = $derived.by(() => {
 		const e = modelData?.current.reasoningEffort;
 		return e ? `思考 ${currentEfforts.find((option) => option.value === e)?.label ?? reasoningEffortLabel(e)}` : '思考 默认';
+	});
+	const chatRunsOn = $derived.by(() => {
+		const chat = currentChat;
+		const current = modelData?.current;
+		if (!chat?.launched || !current?.provider) return '';
+		if (!chat.agent) return '本对话启动模型未记录；模型选择仅影响新对话';
+		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
+		const currentModel = current.model && current.model !== 'default' ? current.model : null;
+		if (
+			chat.agent === current.provider &&
+			chatModel === currentModel &&
+			(chat.reasoningEffort ?? null) === (current.reasoningEffort ?? null)
+		)
+			return '';
+		const name = chatModel
+			? (modelData?.models.find((model) => model.provider === chat.agent && model.id === chatModel)?.name ?? chatModel)
+			: '默认模型';
+		return `本对话仍使用 ${chat.agent} · ${name}；上面的模型选择从新对话开始生效`;
 	});
 
 	// while the / menu is open the arrows, Enter, Tab and Escape are its; Enter only completes, a second one sends
@@ -350,6 +328,9 @@
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
+		{#if chatRunsOn}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{chatRunsOn}</p>
+		{/if}
 		<div class="border-surface-200-800 mt-1.5 flex items-end gap-1.5 border-t pt-1.5">
 			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 				<AgentAddMenu
@@ -360,7 +341,7 @@
 					onAttachFile={() => (detached = null)}
 				/>
 				{#if modelData && modelGroups.length}
-					<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->
+					<!-- 空白会话可以选启动模型；启动后保持原模型，其他会话使用新默认值 -->
 					<MenuDropdown
 						groups={modelGroups}
 						placement="bottom-start"
@@ -370,7 +351,7 @@
 						}}
 					>
 						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, currentModelLabel, '切换模型（新对话生效）')}
+							{@render settingTrigger(attrs, currentModelLabel, '切换模型（新对话生效；已启动的对话保持启动模型）')}
 						{/snippet}
 					</MenuDropdown>
 					<MenuDropdown
@@ -382,7 +363,7 @@
 							{@render settingTrigger(
 								attrs,
 								currentEffortLabel,
-								nativeSession?.selectModel ? '思考强度（当前对话生效）' : '思考强度（新对话生效）'
+								currentChat?.launched ? '思考强度（新对话生效；已启动的对话保持启动模型）' : '思考强度（启动前可设置）'
 							)}
 						{/snippet}
 					</MenuDropdown>

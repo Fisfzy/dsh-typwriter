@@ -30,7 +30,8 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "prune:app": "node scripts/prune-app.mjs"
+    "prune:app": "node scripts/prune-app.mjs",
+    "test": "node --test test/*.test.js"
   },
   "files": [
     "app",

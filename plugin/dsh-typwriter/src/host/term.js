@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { toolEnv } from './programs.js';
+import { extraDirsOf, toolEnv } from './programs.js';
 
 const EMIT_BUFFER_LIMIT = 200_000;
 
@@ -40,9 +40,10 @@ export class Terminals {
    * @param emit (channel, payload) => void  单向下发（SSE）
    * @param binDir 我们自带的 typst/tinymist 目录，加到 PATH 前面
    */
-  constructor(emit, binDir) {
+  constructor(emit, binDir, getExtraDirs = () => []) {
     this.emit = emit;
     this.binDir = binDir;
+    this.getExtraDirs = getExtraDirs;
     this.sessions = new Map();
     this.shell = resolveShell();
   }
@@ -57,7 +58,7 @@ export class Terminals {
       join(sysRoot, 'System32', 'Wbem'),
       sysRoot
     ].filter((d) => existsSync(d)) : [];
-    const env = toolEnv(this.binDir, sysDirs);
+    const env = toolEnv(this.binDir, sysDirs, extraDirsOf(this.getExtraDirs));
     delete env.NoDefaultCurrentDirectoryInExePath;
     return env;
   }
