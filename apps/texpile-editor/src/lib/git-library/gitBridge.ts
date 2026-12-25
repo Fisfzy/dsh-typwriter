@@ -74,15 +74,10 @@ export type TypwriterGitBridge = {
 	onRepoChanged(cb: (...args: unknown[]) => void): () => void;
 };
 
-declare global {
-	interface Window {
-		typwriterGit?: TypwriterGitBridge;
-	}
-}
-
 export function getGitBridge(): TypwriterGitBridge | undefined {
 	if (typeof window === 'undefined') return undefined;
-	return typeof window.typwriterGit?.overview === 'function' ? window.typwriterGit : undefined;
+	const w = window as Window & { typwriterGit?: TypwriterGitBridge };
+	return typeof w.typwriterGit?.overview === 'function' ? w.typwriterGit : undefined;
 }
 
 export function errorMessage(e: unknown): string {

@@ -46,10 +46,7 @@
 		if (refreshing) return;
 		refreshing = true;
 		try {
-			const [ov, hostLogin] = await Promise.all([
-				bridge.overview(),
-				bridge.hostAccount('github.com').catch(() => null)
-			]);
+			const [ov, hostLogin] = await Promise.all([bridge.overview(), bridge.hostAccount('github.com').catch(() => null)]);
 			if (ov && ov.ok !== false) overview = ov;
 			else if (!silent && ov?.error) overview = ov;
 			githubUser = ov?.account?.github ?? hostLogin ?? null;
