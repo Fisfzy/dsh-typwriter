@@ -904,6 +904,22 @@ export function guessedTypstMain(open: string, outlines: Record<string, TypstOut
 	const input = { open: path, openOutline: own, outlines, root };
 	const paper = main ? typstProjectOutline({ ...input, main }) : null;
 	return paper ?? (own.includes.length ? typstProjectOutline({ ...input, main: path }) : null);`
+  },
+  {
+    id: "titlebar.git-library-import",
+    why: "顶栏「文件、编辑…」右侧挂载 Git 管理与登录入口组件（import）",
+    file: `${APP}/lib/chrome/TitleBar.svelte`,
+    search: "import { PROJECT_URL } from '$lib/projectLinks';\n\n\tlet {",
+    replace:
+      "import { PROJECT_URL } from '$lib/projectLinks';\n\timport GitLibraryBar from '$lib/git-library/GitLibraryBar.svelte';\n\n\tlet {"
+  },
+  {
+    id: "titlebar.git-library-mount",
+    why: "顶栏「文件、编辑…」右侧挂载 Git 管理与登录入口组件（leftW 测量块内）",
+    file: `${APP}/lib/chrome/TitleBar.svelte`,
+    search: "\t\t\t{#if menus}\n\t\t\t\t{@render menus()}\n\t\t\t{/if}\n\t\t</div>",
+    replace:
+      "\t\t\t{#if menus}\n\t\t\t\t{@render menus()}\n\t\t\t{/if}\n\t\t\t<GitLibraryBar />\n\t\t</div>"
   }
 ];
 

@@ -74,10 +74,10 @@
   //  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
   //  - 其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
   //    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
-	var PATIENT =
-		/^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check)/;
-	var IDEMPOTENT =
-		/^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|identity)|debug:log)/;
+  var PATIENT =
+    /^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check|git:|gitlib:|github:)/;
+  var IDEMPOTENT =
+    /^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|identity)|history:(list|read|usage|all)|github:(account|available)|debug:log)/;
   function invoke(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     var patient = PATIENT.test(fn);
@@ -560,6 +560,31 @@
     showToast(messages[document.documentElement.lang] || messages.en);
   }
 
+  // GitHub 设备码登录的验证页地址：githubStartSignIn 拿到，githubOpenVerification 打开
+  var verificationUri = '';
+  function rememberVerification(r) {
+    if (r && r.ok !== false && r.verificationUri && /^https:\/\/github\.com\//.test(String(r.verificationUri))) {
+      verificationUri = r.verificationUri;
+    }
+    return r;
+  }
+  function openVerification() {
+    if (!verificationUri) return Promise.resolve(false);
+    return invoke('git:openExternal', verificationUri)
+      .then(function (r) {
+        if (r && r.ok === false) throw new Error(r.error || 'openExternal failed');
+        return true;
+      })
+      .catch(function () {
+        try {
+          if (typeof window.open === 'function') window.open(verificationUri, '_blank');
+        } catch (e) {
+          /* ignore */
+        }
+        return false;
+      });
+  }
+
   // ================= window.texpileNative =================
   window.texpileNative = {
     // 必须是同步的：Texpile 在首帧之前就读它（openWorkspace.ts 的 bootOpen）
@@ -750,6 +775,193 @@
       });
     },
 
+    // ---- Git（版本管理）：函数名、通道名、参数顺序同上游 preload ----
+    gitStatus: function (root) {
+      return invoke('git:status', root);
+    },
+    gitShow: function (path) {
+      return invoke('git:show', path);
+    },
+    gitInit: function (dir) {
+      return invoke('git:init', dir);
+    },
+    gitStage: function (root, paths) {
+      return invoke('git:stage', root, Array.isArray(paths) ? paths : []);
+    },
+    gitUnstage: function (root, paths) {
+      return invoke('git:unstage', root, Array.isArray(paths) ? paths : []);
+    },
+    gitDiscard: function (root, paths) {
+      return invoke('git:discard', root, Array.isArray(paths) ? paths : []);
+    },
+    gitCommit: function (root, message) {
+      return invoke('git:commit', root, message);
+    },
+    gitIdentity: function (root) {
+      return invoke('git:identity', root);
+    },
+    gitSetIdentity: function (root, name, email) {
+      return invoke('git:setIdentity', root, name, email);
+    },
+    gitLog: function (root, limit) {
+      return invoke('git:log', root, limit);
+    },
+    gitFileLog: function (root, path, limit) {
+      return invoke('git:fileLog', root, path, limit);
+    },
+    gitChangesSince: function (root, hash) {
+      return invoke('git:changesSince', root, hash);
+    },
+    gitChangesIn: function (root, hash) {
+      return invoke('git:changesIn', root, hash);
+    },
+    gitFileAt: function (root, path, ref) {
+      return invoke('git:fileAt', root, path, ref);
+    },
+    gitShowAt: function (path, ref) {
+      return invoke('git:showAt', path, ref);
+    },
+    gitRestore: function (root, hash, message) {
+      return invoke('git:restore', root, hash, message);
+    },
+    gitRestoreInTheWay: function (root, hash) {
+      return invoke('git:restoreInTheWay', root, hash);
+    },
+    gitPush: function (root) {
+      return invoke('git:push', root);
+    },
+    gitRecheck: function () {
+      return invoke('git:recheck');
+    },
+    gitTrustRepo: function (root) {
+      return invoke('git:trustRepo', root);
+    },
+    gitRemotes: function (root) {
+      return invoke('git:remotes', root);
+    },
+    gitAddRemote: function (root, name, url) {
+      return invoke('git:addRemote', root, name, url);
+    },
+    gitRemoveRemote: function (root, name) {
+      return invoke('git:removeRemote', root, name);
+    },
+    gitPublish: function (root, remote) {
+      return invoke('git:publish', root, remote);
+    },
+    gitSync: function (root, message) {
+      return invoke('git:sync', root, message || '');
+    },
+    gitFetch: function (root) {
+      return invoke('git:fetch', root);
+    },
+    gitFetchQuiet: function (root) {
+      return invoke('git:fetchQuiet', root);
+    },
+    gitCombine: function (root, message) {
+      return invoke('git:combine', root, message || '');
+    },
+    gitFinishCombine: function (root) {
+      return invoke('git:finishCombine', root);
+    },
+    gitCancelCombine: function (root) {
+      return invoke('git:cancelCombine', root);
+    },
+    gitKeepSide: function (root, path, side) {
+      return invoke('git:keepSide', root, path, side);
+    },
+    gitBranches: function (root) {
+      return invoke('git:branches', root);
+    },
+    gitSwitch: function (root, name) {
+      return invoke('git:switch', root, name);
+    },
+    gitClone: function (url, parent, name, opts) {
+      return invoke('git:clone', url, parent, name, opts);
+    },
+    gitCancelClone: function () {
+      return invoke('git:cancelClone');
+    },
+    onGitCloneProgress: function (cb) {
+      return on('git:cloneProgress', function (p) {
+        if (typeof cb === 'function') cb(p);
+      });
+    },
+    githubPublish: function (root, opts) {
+      return invoke('git:githubPublish', root, opts);
+    },
+    giteePublish: function (root, opts) {
+      return invoke('git:giteePublish', root, opts);
+    },
+    gitHostSignIn: function (host, token) {
+      return invoke('git:hostSignIn', { host: host, token: token });
+    },
+    gitHostSignOut: function (host) {
+      return invoke('git:hostSignOut', { host: host });
+    },
+    gitHostAccount: function (host) {
+      return invoke('git:hostAccount', { host: host });
+    },
+    gitForgetSignIns: function () {
+      return invoke('git:forgetSignIns');
+    },
+    onGitAskpass: noopUnsub,
+    onGitAskpassClosed: noopUnsub,
+    gitAskpassUseGithub: function () {
+      return Promise.resolve(true);
+    },
+
+    // ---- 本地版本历史 ----
+    localHistoryAdd: function (path, content, source) {
+      return invoke('history:add', path, content, source);
+    },
+    localHistoryList: function (path) {
+      return invoke('history:list', path);
+    },
+    localHistoryRead: function (path, id) {
+      return invoke('history:read', path, id);
+    },
+    localHistoryRemove: function (path, id) {
+      return invoke('history:remove', path, id);
+    },
+    localHistoryRename: function (path, id, label) {
+      return invoke('history:rename', path, id, label);
+    },
+    localHistoryRemoveAll: function () {
+      return invoke('history:removeAll');
+    },
+    localHistoryMove: function (from, to) {
+      return invoke('history:move', from, to);
+    },
+    localHistoryUsage: function () {
+      return invoke('history:usage');
+    },
+    localHistoryAll: function (root) {
+      return invoke('history:all', root);
+    },
+
+    // ---- GitHub 设备码登录 ----
+    githubSignInAvailable: function () {
+      return invoke('github:available');
+    },
+    githubAccount: function () {
+      return invoke('github:account');
+    },
+    githubStartSignIn: async function () {
+      return rememberVerification(await invoke('github:startSignIn'));
+    },
+    githubOpenVerification: function () {
+      return openVerification();
+    },
+    githubFinishSignIn: function () {
+      return invoke('github:finishSignIn');
+    },
+    githubCancelSignIn: function () {
+      return invoke('github:cancelSignIn');
+    },
+    githubSignOut: function () {
+      return invoke('github:signOut');
+    },
+
     // SyncTeX 是 LaTeX 专有；Typst 没有对应数据。
     // 但 Typst 的"点 PDF 跳源码"由 tinymist 预览经 LSP 提供，不走这里。
     // 返回一个明确的错误，避免调用处拿到 "is not a function" 的模糊异常。
@@ -758,6 +970,71 @@
         ok: false,
         error: 'Typst 没有 SyncTeX 数据；请用右侧「预览」面板点击跳转（tinymist 提供）。'
       });
+    }
+  };
+
+  // ================= window.typwriterGit =================
+  window.typwriterGit = {
+    overview: function (root) {
+      return invoke('gitlib:overview', root || null);
+    },
+    bind: function (opts) {
+      return invoke('gitlib:bind', opts || {});
+    },
+    unbind: function (root) {
+      return invoke('gitlib:unbind', root || null);
+    },
+    sync: function (opts) {
+      return invoke('gitlib:sync', opts || {});
+    },
+    hostAccount: function (host) {
+      return invoke('git:hostAccount', { host: host });
+    },
+    hostSignIn: function (body) {
+      return invoke('git:hostSignIn', body);
+    },
+    hostSignOut: function (host) {
+      return invoke('git:hostSignOut', { host: host });
+    },
+    hostRepos: function (opts) {
+      return invoke('git:hostRepos', opts || {});
+    },
+    githubStartSignIn: async function () {
+      return rememberVerification(await invoke('github:startSignIn'));
+    },
+    githubFinishSignIn: function () {
+      return invoke('github:finishSignIn');
+    },
+    githubCancelSignIn: function () {
+      return invoke('github:cancelSignIn');
+    },
+    githubSignOut: function () {
+      return invoke('github:signOut');
+    },
+    githubAvailable: function () {
+      return invoke('github:available').then(function (v) {
+        return Boolean(v);
+      });
+    },
+    getGithubClientId: function () {
+      return invoke('settings:get').then(function (s) {
+        return (s && s.githubClientId) || '';
+      });
+    },
+    setGithubClientId: function (clientId) {
+      var id = String(clientId || '').trim();
+      return invoke('settings:set', { githubClientId: id }).then(function (s) {
+        return id || s;
+      });
+    },
+    openExternal: function (url) {
+      return invoke('git:openExternal', url || verificationUri);
+    },
+    onAuthChanged: function (cb) {
+      return on('git:authChanged', cb);
+    },
+    onRepoChanged: function (cb) {
+      return on('git:repoChanged', cb);
     }
   };
 
@@ -1144,20 +1421,28 @@
 					try {
 						env = JSON.parse(x.text);
 					} catch (e) {
-            throw new Error('gateway ' + endpoint + ' 非 JSON 响应（HTTP ' + x.status + '）: ' + String(x.text).slice(0, 140));
+            var parseErr = new Error('gateway ' + endpoint + ' 非 JSON 响应（HTTP ' + x.status + '）: ' + String(x.text).slice(0, 140));
+            parseErr.status = x.status;
+            throw parseErr;
           }
           var res = env && env.result;
           if (res && res.ok) {
             dbg('session ' + endpoint + ' ok ' + (Date.now() - t0) + 'ms');
             return res.value;
           }
-          throw new Error((res && res.error && res.error.message) || 'gateway error: ' + endpoint);
+          var rpcErr = new Error((res && res.error && res.error.message) || 'gateway error: ' + endpoint);
+          rpcErr.status = x.status;
+          rpcErr.code = (res && res.error && res.error.code) || null;
+          throw rpcErr;
         })
         .catch(function (e) {
           var msg = String((e && e.message) || e);
           if (e && e.name === 'AbortError') msg = 'gateway 超时 15s: ' + endpoint;
           dbg('session ' + endpoint + ' FAIL ' + (Date.now() - t0) + 'ms ' + msg.slice(0, 300));
-          throw new Error(msg);
+          var out = new Error(msg);
+          out.status = e && e.status;
+          out.code = e && e.code;
+          throw out;
         })
 				.finally(function () {
 					if (timer) clearTimeout(timer);
@@ -1244,7 +1529,7 @@
 					}
           var s = streams[msg.streamId];
           if (!s) return;
-          if (msg.type === 'item') s.onFrame && s.onFrame(msg.value);
+          if (msg.type === 'item') s.onFrame && s.onFrame(normalizeMuxFrame(msg.value));
 					else if (msg.type === 'error') {
 						s.onError && s.onError(new Error((msg.error && msg.error.message) || 'stream error'));
 						delete streams[msg.streamId];
@@ -1278,6 +1563,71 @@
         throw e;
 				}
 			);
+    }
+
+    // follow 快照里的 records 在 0.4 是 { type: 'event', event } 包装，而面板快照回放要裸事件；
+    // 非快照帧本身已是 { type: 'event', event } / { type: 'assistant-stream', frame }，原样透传。
+    function normalizeMuxFrame(value) {
+      if (value && value.type === 'snapshot' && Array.isArray(value.records)) {
+        var flat = value.records.map(function (rec) {
+          return rec && rec.event ? rec.event : rec;
+        });
+        return Object.assign({}, value, { records: flat });
+      }
+      return value;
+    }
+
+    // 模型目录与选择：0.4 models/catalog 的 reasoning.efforts 是 { id, name }[]，
+    // 而面板期望字符串数组；session/selectModel 在 0.4 要求 provider/model 必填且不收 null。
+    var modelSelCache = Object.create(null);
+    var catalogDefault = null;
+    function normalizeCatalog(c) {
+      if (!c || typeof c !== 'object') return c;
+      var groups = Array.isArray(c.groups) ? c.groups.map(function (g) {
+        var models = Array.isArray(g.models) ? g.models.map(function (m) {
+          if (!m || !m.reasoning || !Array.isArray(m.reasoning.efforts)) return m;
+          var efforts = m.reasoning.efforts.map(function (e) {
+            return e && typeof e === 'object' ? String(e.id || '') : String(e);
+          }).filter(Boolean);
+          return Object.assign({}, m, { reasoning: Object.assign({}, m.reasoning, { efforts: efforts }) });
+        }) : [];
+        return Object.assign({}, g, { models: models });
+      }) : [];
+      return Object.assign({}, c, { groups: groups });
+    }
+
+    // 0.4 端点迁移（session/page → session/events，session/modelCatalog → models/catalog）：
+    // 先试新端点，仅在「端点不存在」时回退旧端点并记住结果；旧宿主行为不变。
+    var resolvedEndpoints = Object.create(null);
+    function isMissingEndpoint(err) {
+      if (!err) return false;
+      var code = String(err.code || '');
+      if (code === 'gateway/invocation-unavailable' || code === 'gateway/definition-unavailable' || code === 'gateway/method-unavailable') {
+        return true;
+      }
+      return err.status === 404 || /HTTP 404/.test(String(err.message || ''));
+    }
+    function callCompat(logical, primary, legacy, args) {
+      var chosen = resolvedEndpoints[logical];
+      if (chosen) return call(chosen, args);
+      return call(primary, args).then(
+        function (v) {
+          resolvedEndpoints[logical] = primary;
+          return v;
+        },
+        function (err) {
+          if (!isMissingEndpoint(err)) throw err;
+          return call(legacy, args).then(function (v) {
+            resolvedEndpoints[logical] = legacy;
+            return v;
+          });
+        }
+      );
+    }
+    function pageCall(sessionId, maxMessages) {
+      return callCompat('page', 'session/events', 'session/page', {
+        request: { address: { kind: 'session', sessionId: sessionId }, maxMessages: maxMessages || 200 }
+      });
     }
 
     // 目录 -> DSH Workspace：先 workspace/create（幂等），再用 workspaceId 建会话。
@@ -1332,33 +1682,54 @@
 				});
       },
       page: function (sessionId, maxMessages) {
-        return call('session/page', {
-          request: { address: { kind: 'session', sessionId: sessionId }, maxMessages: maxMessages || 200 }
-        });
+        return pageCall(sessionId, maxMessages);
       },
       modelCatalog: function () {
         // 无参端点：descriptor 校验零参数，传 _request 反而报 args 不匹配
-        return call('session/modelCatalog', {});
+        return callCompat('modelCatalog', 'models/catalog', 'session/modelCatalog', {}).then(function (c) {
+          var norm = normalizeCatalog(c);
+          if (norm && norm.default) catalogDefault = norm.default;
+          return norm;
+        });
       },
       selectModel: function (sessionId, selection) {
-        return call('session/selectModel', { request: Object.assign({ sessionId: sessionId }, selection || {}) });
+        var patch = selection || {};
+        var base = modelSelCache[sessionId] || catalogDefault || {};
+        var merged = {
+          provider: patch.provider !== undefined ? patch.provider : base.provider,
+          model: patch.model !== undefined ? patch.model : base.model
+        };
+        var effort = patch.reasoningEffort !== undefined ? patch.reasoningEffort : base.reasoningEffort;
+        var req = { sessionId: sessionId, provider: merged.provider, model: merged.model };
+        if (typeof effort === 'string' && effort !== '') req.reasoningEffort = effort;
+        return call('session/selectModel', { request: req }).then(function (r) {
+          if (r && r.selected) modelSelCache[sessionId] = r.selected;
+          return r;
+        });
       },
       // 事件流：初始 snapshot（含历史 records）+ 增量 event / assistant-stream 帧
       // 事件流：优先 WS mux（实时流）；桌面端 dsh-app 源连不上 loopback WS（鉴权 cookie 不随
-      // 跨站 WS 发送，实测 403），2.5s 内没连上就退回 HTTP 轮询 session/page。
+      // 跨站 WS 发送，实测 403），2.5s 内没连上就退回 HTTP 轮询历史页接口。
       // 轮询没有逐 token 增量，但会送出持久事件，包括结束本轮的 turn/end。
       follow: function (sessionId, handlers) {
-        var cancelled = false;
-        var timer = null;
+        var pollCancelled = false;
+        var pollTimer = null;
+        var fallbackTimer = null;
+        var mode = 'starting'; // 'starting' | 'mux' | 'poll'
+        var gotMuxFrame = false;
+        var cancelMuxFn = null;
         function page() {
-          return call('session/page', {
-            request: { address: { kind: 'session', sessionId: sessionId }, maxMessages: 200 }
-          });
+          return pageCall(sessionId, 200);
         }
         function flatten(rec) {
           return rec && rec.event ? rec.event : rec;
         }
-        function pollMode() {
+        function startPoll() {
+          if (pollCancelled || mode === 'poll') return;
+          mode = 'poll';
+          if (cancelMuxFn) {
+            try { cancelMuxFn(); } catch (e) {}
+          }
           var lastSeq = -1;
           var seen = Object.create(null);
           function emit(ev) {
@@ -1374,82 +1745,82 @@
             handlers.onFrame && handlers.onFrame({ type: 'event', event: ev });
           }
           function tick() {
-            if (cancelled) return;
-						page()
-							.then(function (v) {
-              if (cancelled) return;
-              var recs = (v && v.records) || [];
-              for (var i = 0; i < recs.length; i++) emit(flatten(recs[i]));
-							})
-							.catch(function (e) {
-              if (!cancelled && handlers.onError) handlers.onError(new Error('跟随会话失败: ' + ((e && e.message) || e)));
-							})
-							.finally(function () {
-              if (!cancelled) timer = setTimeout(tick, 900);
-            });
+            if (pollCancelled) return;
+            page()
+              .then(function (v) {
+                if (pollCancelled) return;
+                var recs = (v && v.records) || [];
+                for (var i = 0; i < recs.length; i++) emit(flatten(recs[i]));
+              })
+              .catch(function (e) {
+                if (!pollCancelled && handlers.onError) handlers.onError(new Error('跟随会话失败: ' + ((e && e.message) || e)));
+              })
+              .finally(function () {
+                if (!pollCancelled) pollTimer = setTimeout(tick, 900);
+              });
           }
-					return page().then(
-						function (v) {
-            if (cancelled) return function () {};
-            var recs = (v && v.records) || [];
-            var events = recs.map(flatten);
-            for (var i = 0; i < events.length; i++) {
-              if (events[i] && typeof events[i].seq === 'number' && events[i].seq > lastSeq) lastSeq = events[i].seq;
+          page().then(
+            function (v) {
+              if (pollCancelled) return;
+              var events = ((v && v.records) || []).map(flatten);
+              for (var i = 0; i < events.length; i++) {
+                if (events[i] && typeof events[i].seq === 'number' && events[i].seq > lastSeq) lastSeq = events[i].seq;
+              }
+              handlers.onFrame && handlers.onFrame({ type: 'snapshot', records: events });
+              pollTimer = setTimeout(tick, 900);
+            },
+            function (e) {
+              if (!pollCancelled && handlers.onError) handlers.onError(new Error('打开会话失败: ' + ((e && e.message) || e)));
             }
-            handlers.onFrame && handlers.onFrame({ type: 'snapshot', records: events });
-            timer = setTimeout(tick, 900);
-            return function cancel() {
-              cancelled = true;
-              if (timer) clearTimeout(timer);
-            };
-						},
-						function (e) {
-            if (handlers.onError) handlers.onError(new Error('打开会话失败: ' + ((e && e.message) || e)));
-            return function () {};
+          );
         }
-					);
-				}
-				var mux = openStream(
-					'session/follow',
-					{
-          request: { address: { kind: 'session', sessionId: sessionId }, assistantStream: true }
-					},
-					handlers
-				);
-        var settled = false;
-        return new Promise(function (resolve) {
-					mux.then(
-						function (cancelMux) {
-            if (settled) {
-								try {
-									cancelMux();
-								} catch (e) {}
+        openStream(
+          'session/follow',
+          {
+            request: { address: { kind: 'session', sessionId: sessionId }, assistantStream: true }
+          },
+          {
+            onFrame: function (f) {
+              gotMuxFrame = true;
+              if (mode !== 'poll' && !pollCancelled) handlers.onFrame && handlers.onFrame(f);
+            },
+            onDone: function () {
+              if (mode !== 'poll' && !pollCancelled) handlers.onDone && handlers.onDone();
+            },
+            onError: function (e) {
+              if (pollCancelled) return;
+              // 首帧到达前流被服务端拒绝（如参数校验失败）：直接切 HTTP 轮询兜底
+              if (!gotMuxFrame && mode !== 'poll') {
+                dbg('session/follow mux error before first frame -> poll: ' + String((e && e.message) || e).slice(0, 200));
+                startPoll();
+                return;
+              }
+              handlers.onError && handlers.onError(e);
+            }
+          }
+        ).then(
+          function (cancelMux) {
+            cancelMuxFn = cancelMux;
+            if (pollCancelled || mode === 'poll') {
+              try { cancelMux(); } catch (e) {}
               return;
             }
-            settled = true;
-            resolve(cancelMux);
-						},
-						function () {
-            if (settled) return;
-            settled = true;
-            resolve(pollMode());
-						}
-					);
-          setTimeout(function () {
-            if (settled) return;
-            settled = true;
-						try {
-							mux.then(
-								function (c) {
-									try {
-										c();
-									} catch (e) {}
-								},
-								function () {}
-							);
-						} catch (e) {}
-            resolve(pollMode());
-          }, 2500);
+            mode = 'mux';
+          },
+          function () {
+            startPoll();
+          }
+        );
+        fallbackTimer = setTimeout(function () {
+          if (!gotMuxFrame && mode !== 'poll') startPoll();
+        }, 2500);
+        return Promise.resolve(function () {
+          pollCancelled = true;
+          if (pollTimer) clearTimeout(pollTimer);
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          if (cancelMuxFn) {
+            try { cancelMuxFn(); } catch (e) {}
+          }
         });
       }
     };

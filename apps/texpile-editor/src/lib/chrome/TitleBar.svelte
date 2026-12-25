@@ -25,6 +25,7 @@
 	import iconUrl from '$branding/Logo-icon.svg';
 	import { m } from '$lib/paraglide/messages';
 	import { PROJECT_URL } from '$lib/projectLinks';
+	import GitLibraryBar from '$lib/git-library/GitLibraryBar.svelte';
 
 	let {
 		menus,
@@ -169,6 +170,7 @@
 			{#if menus}
 				{@render menus()}
 			{/if}
+			<GitLibraryBar />
 		</div>
 
 		<!-- the draggable stretch; also where a double-click maximises, as on a native bar -->

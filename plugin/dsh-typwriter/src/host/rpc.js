@@ -18,6 +18,10 @@ import { dshHome } from './state.js';
 import { preparedPreviewHtml } from './previewPage.js';
 import { findExecutable, findTinymist, userToolDirs } from './programs.js';
 import { SETTING_KEYS, TypstBackendController } from './backend.js';
+import { coreChannels } from './git/core-channels.js';
+import { createAuthChannels } from './git/auth-channels.js';
+import { createLibraryChannels } from './git/library.js';
+import { createLocalHistoryChannels } from './localHistory-channels.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -384,10 +388,25 @@ export function createDispatch({
     'agent:run': (body) => textProposals.run(body || {}),
     'agent:cancel': (id) => textProposals.cancel(id),
 
-    // ---- Git：明确不支持，让面板降级而不是报错 ----
-    'git:status': () => ({ ok: false, reason: 'not-a-repo' }),
-    'git:show': () => ({ ok: false, error: 'unsupported' }),
-    'git:identity': () => ({ ok: true, name: null, email: null }),
+    // ---- Git 版本管理 / 库 ↔ 库绑定 / 本地历史（业务失败以 { ok: false } 原样返回给界面降级） ----
+    ...notifyRepoChanged(coreChannels, emit),
+    ...notifyRepoChanged(
+      createAuthChannels({
+        getSettings: () => store.getSettings(),
+        emit
+      }),
+      emit
+    ),
+    ...createLibraryChannels({
+      home: join(dshHome(), 'typwriter'),
+      getSettings: () => store.getSettings(),
+      getActiveRoot: () => store.getActiveRoot(),
+      emit
+    }),
+    ...createLocalHistoryChannels({
+      dir: join(dshHome(), 'typwriter', 'local-history'),
+      getSettings: () => store.getSettings()
+    }),
 
     // ---- 更新：不支持 ----
     'update:check': () => ({ status: 'unsupported' })
@@ -434,6 +453,46 @@ export function createDispatch({
   }
 
   return { call, handlers, SILENT, typstCompiler, dispose: () => backend.dispose() };
+}
+
+const GIT_MUTATING = new Set([
+  'git:init',
+  'git:stage',
+  'git:unstage',
+  'git:discard',
+  'git:commit',
+  'git:switch',
+  'git:restore',
+  'git:push',
+  'git:publish',
+  'git:sync',
+  'git:combine',
+  'git:finishCombine',
+  'git:cancelCombine'
+]);
+
+/** 本地或远端 git 写操作完成后广播 SSE，顶栏状态点与面板据此及时刷新。 */
+function notifyRepoChanged(table, emit) {
+  if (typeof emit !== 'function') return table;
+  const out = {};
+  for (const [key, fn] of Object.entries(table)) {
+    if (!GIT_MUTATING.has(key)) {
+      out[key] = fn;
+      continue;
+    }
+    out[key] = async (...args) => {
+      const r = await fn(...args);
+      if (!r || r.ok !== false) {
+        try {
+          emit('git:repoChanged', { root: typeof args[0] === 'string' ? args[0] : null });
+        } catch {
+          /* ignore */
+        }
+      }
+      return r;
+    };
+  }
+  return out;
 }
 
 /** tinymist --version 只跑一次：结果缓存，`source` 是 Texpile 的 TinymistInfo 契约字段。
