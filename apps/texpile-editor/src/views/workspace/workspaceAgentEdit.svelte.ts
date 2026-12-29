@@ -7,6 +7,7 @@ import { canProposePaperEdit, sendRegionEdit, type RegionPayload } from '$lib/la
 import { agentEditService, agentEditCard, type AgentSelectionEditService } from '$lib/ai/agentSelectionEdit.svelte';
 import { setAgentEditHighlight, clearAgentEditHighlight } from '$lib/editor/visual/extensions/agentEditHighlight';
 import { setSourceAgentEditHighlight, clearSourceAgentEditHighlight } from '$lib/editor/source/extensions/agentEditHighlight';
+import { m } from '$lib/paraglide/messages';
 
 type Wiring = SpanDeps & { guest: () => boolean };
 
@@ -78,7 +79,7 @@ export function wireAgentSelectionEdit(d: Wiring): void {
 		},
 		async send(prompt) {
 			const card = agentEditCard.current;
-			if (!card) return '没有可发送的选区';
+			if (!card) return m.ws_agent_edit_no_selection();
 			const from = card.region.fromChar;
 			const to = card.region.toChar;
 			const pmFrom = card.pmFrom;

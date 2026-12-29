@@ -78,6 +78,8 @@ export type AcpEvent =
 			history?: boolean;
 			takesSelection?: boolean;
 			takesImages?: boolean;
+			mcp?: McpSessionStatus;
+			dshPresets?: DshPresetStatus;
 	  }
 	| { type: 'update'; update: SessionUpdate }
 	| { type: 'permission'; id: string; toolCall: { title?: string | null }; options: PermissionAsk['options'] }
@@ -94,6 +96,24 @@ export type ChatInfo = {
 	launched?: boolean;
 };
 
-export type TurnChange = { path: string; kind: ChangedFile['change']; before: string | null };
+export type ChatListResult = { ok: true; chats: ChatInfo[] } | { ok: false; error: string };
+
+/** what the file held when the turn ended; unknown never allows an automatic revert */
+export type TurnEndVersion = { kind: 'text'; text: string } | { kind: 'missing' } | { kind: 'unknown' };
+export type TurnChange = { path: string; kind: ChangedFile['change']; before: string | null; after?: TurnEndVersion };
 export type PromptResult = { ok: boolean; stopReason?: string; error?: string; changes: TurnChange[] };
-export type StartResult = { ok: true; agent: PanelAgent } | { ok: false; reason: 'no-folder' | 'unset' | 'missing'; program?: string };
+export type McpSessionStatus = {
+	supported: boolean;
+	configured: number;
+	active: number;
+	readFailed?: boolean;
+	reason?: string;
+};
+export type DshPresetStatus = {
+	persona: { requested: number; forwarded: number };
+	skills: { requested: number; forwarded: number; promptOnly?: boolean; verified?: boolean };
+	plugins: { requested: number; forwarded: number; supported?: boolean; reason?: string };
+};
+export type StartResult =
+	| { ok: true; agent: PanelAgent; cwd?: string; workspaceFallbackReason?: string }
+	| { ok: false; reason: 'no-folder' | 'unset' | 'missing' | 'closed' | 'failed'; program?: string; error?: string };

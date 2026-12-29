@@ -62,9 +62,9 @@ export function selectionToolbarRow(
 	}
 	const format = formatting.map((f) => ({ f, b: button(f.label, f.svg, '', () => f.run()) }));
 	const commentButton = button(commentLabel, COMMENT_ICON, '', comment);
-	const agentEdit = button('交给 AGENT 修改', AGENT_ICON, '', (b) => {
+	const agentEdit = button(m.agent_edit_send_selection(), AGENT_ICON, '', (b) => {
 		if (!agentEditService.current?.start(b.getBoundingClientRect())) {
-			toaster.warning({ title: '这段选区无法映射到源码，请重新划选后再试', duration: 5000 });
+			toaster.warning({ title: m.agent_edit_unmapped_selection(), duration: 5000 });
 		}
 	});
 	const refine = button('', REFINE_ICON, '', (b) =>
@@ -83,6 +83,9 @@ export function selectionToolbarRow(
 			}
 			commentButton.hidden = off.hidden = !parts.comment;
 			// 只有 Typst 可视化文档、非 guest、有 AGENT 桥时才出现
+			const agentEditTitle = m.agent_edit_send_selection();
+			agentEdit.setAttribute('aria-label', agentEditTitle);
+			hints.get(agentEdit)?.update(agentEditTitle);
 			agentEdit.hidden = !agentEditService.current?.available();
 			agentEdit.disabled = !!agentEditService.current?.busy();
 			commentButton.classList.toggle('cm-comment-add-gap', parts.format && format.length > 0);

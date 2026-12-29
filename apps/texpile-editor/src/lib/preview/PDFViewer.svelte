@@ -259,11 +259,11 @@
 	<div class="flex h-full w-full flex-col">
 		{#if label || controls}<PreviewHeader {label} {controls} {onPopout} {asTabStrip} />{/if}
 		{#if loading && !pdfSource}
-			<div class="text-muted flex min-h-0 flex-1 items-center justify-center text-sm">Loading PDF…</div>
+			<div class="text-muted flex min-h-0 flex-1 items-center justify-center text-sm">{m.pdf_loading()}</div>
 		{:else if error}
 			<div class="text-error-ink flex min-h-0 flex-1 items-center justify-center p-4 text-center text-sm">{error}</div>
 		{:else}
-			<div class="text-muted flex min-h-0 flex-1 items-center justify-center p-4 text-center text-sm">Compile to preview the PDF.</div>
+			<div class="text-muted flex min-h-0 flex-1 items-center justify-center p-4 text-center text-sm">{m.pdf_compile_to_preview()}</div>
 		{/if}
 	</div>
 {/if}

@@ -1,4 +1,5 @@
 import type { ChatInfo } from './agentPanel.types';
+import { m } from '$lib/paraglide/messages';
 import {
 	hideTypwriterSession,
 	isHiddenTypwriterSession,
@@ -126,16 +127,16 @@ export function renameTypwriterSession(id: string, title: string): { ok: boolean
 	const name = String(title || '')
 		.trim()
 		.slice(0, 120);
-	if (!name) return { ok: false, error: '标题不能为空' };
-	if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: '未知的 Typwriter 对话' };
+	if (!name) return { ok: false, error: m.agent_hist_title_empty() };
+	if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: m.agent_hist_unknown_chat() };
 	setLocalTitle(id, name);
 	knownTitles.set(id, name);
 	return { ok: true };
 }
 
 export function forgetTypwriterSession(id: string, currentId: string | null): { ok: boolean; error?: string } {
-	if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: '未知的 Typwriter 对话' };
-	if (id === currentId) return { ok: false, error: '不能移除当前对话' };
+	if (!isTypwriterSession(id) || isHiddenTypwriterSession(id)) return { ok: false, error: m.agent_hist_unknown_chat() };
+	if (id === currentId) return { ok: false, error: m.agent_hist_remove_current() };
 	hideTypwriterSession(id);
 	return { ok: true };
 }

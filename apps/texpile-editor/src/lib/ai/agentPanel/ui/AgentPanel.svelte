@@ -4,6 +4,9 @@
 	import { activeFilePath, workspaceRoot } from '$lib/workspace/workspaceStore';
 	import { pathLabels } from '$lib/workspace/scm/ui/changes/pathLabels';
 	import { agentSession, openAgentSession, restartAgentSession, shownAgent } from '../agentSession.svelte';
+	import { panelTabOff } from '../agentOffer.svelte';
+	import { aiRunPermitted } from '$lib/ai/aiPermission.svelte';
+	import { untrack } from 'svelte';
 	import { chatBlocks } from '../agentItems';
 	import { runningAgentName, signInCommand } from '../agentNames';
 	import { LoaderCircle, MessageSquareText } from '@lucide/svelte';
@@ -22,6 +25,8 @@
 	import AgentNoticeBar from './notice/AgentNoticeBar.svelte';
 	import AgentUnavailable from './notice/AgentUnavailable.svelte';
 	import { agentUnavailable } from '../agentAvailability';
+	import McpSessionNotice from './McpSessionNotice.svelte';
+	import DshPresetStatusNote from './DshPresetStatusNote.svelte';
 
 	type Props = { onOpenTerminal: () => void };
 	const props: Props = $props();
@@ -52,9 +57,10 @@
 
 	const blocked = $derived(agentUnavailable());
 
-	// another folder in this window is another conversation
+	// another folder in this window is another conversation; off means off, never auto-start
 	$effect(() => {
-		if (root && !blocked) void openAgentSession(root);
+		if (!root || blocked || panelTabOff() || !aiRunPermitted()) return;
+		untrack(() => void openAgentSession(root));
 	});
 </script>
 
@@ -83,7 +89,7 @@
 						<p class="text-muted mt-1 text-sm leading-relaxed">{m.agent_panel_empty({ agent })}</p>
 					</div>
 					<!-- 空对话时先看见历史：接续一段旧对话，或用面板顶部的 ＋ 开新对话 -->
-					{#if agentSession.history && agentSession.chats.length}
+					{#if agentSession.history && (agentSession.chats.length || agentSession.chatsError || agentSession.chatsLoading)}
 						<div class="border-surface-200-800 bg-surface-100-900 mx-auto w-full max-w-md rounded-xl border p-3">
 							<AgentHistoryList />
 						</div>
@@ -120,12 +126,27 @@
 	{/if}
 	{#if live}
 		<div class="mx-auto w-full max-w-3xl">
+			{#if agentSession.agentWorkspaceNote}
+				<p class="text-warning-ink px-3 pb-1 text-[11px]">
+					{m.agent_ws_fallback_banner({
+						reason: agentSession.agentWorkspaceNote,
+						path: agentSession.agentWorkspace ?? root ?? ''
+					})}
+				</p>
+			{/if}
+			{#if agentSession.mcp}
+				<McpSessionNotice mcp={agentSession.mcp} />
+			{/if}
+			{#if agentSession.dshPresets}
+				<DshPresetStatusNote presets={agentSession.dshPresets} />
+			{/if}
 			{#if agentSession.asks[0]}
 				<AgentQuestion ask={agentSession.asks[0]} {agent} onAnswer={(id, optionId) => agentSession.answer(id, optionId)} />
 			{/if}
 			<AgentPromptBox
 				{agent}
 				working={agentSession.state === 'working'}
+				loading={agentSession.chatLoading}
 				file={activeFilePath.current}
 				config={agentSession.config}
 				commands={agentSession.commands}

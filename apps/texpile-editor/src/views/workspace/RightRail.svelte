@@ -5,6 +5,7 @@
 	import { Bot, FileDiff, FileText } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import { tip } from '$lib/components/tooltip.svelte';
+	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
 		pdfOpen: boolean;
@@ -20,15 +21,15 @@
 
 	type RailItem = { key: string; icon: Component; label: string; on: boolean; run: () => void };
 	const items = $derived<RailItem[]>([
-		{ key: 'pdf', icon: FileText, label: 'PDF 审阅', on: props.pdfOpen, run: props.onTogglePdf },
-		...(props.agentOn ? [{ key: 'agent', icon: Bot, label: 'AGENT 对话', on: props.agentOpen, run: props.onToggleAgent }] : []),
-		{ key: 'scm', icon: FileDiff, label: '代码修改', on: props.scmOpen, run: props.onToggleScm }
+		{ key: 'pdf', icon: FileText, label: m.ws_right_rail_pdf(), on: props.pdfOpen, run: props.onTogglePdf },
+		...(props.agentOn ? [{ key: 'agent', icon: Bot, label: m.ws_agent_chat(), on: props.agentOpen, run: props.onToggleAgent }] : []),
+		{ key: 'scm', icon: FileDiff, label: m.ws_review_code_changes(), on: props.scmOpen, run: props.onToggleScm }
 	]);
 </script>
 
 <nav
 	class="border-surface-200-800 bg-surface-50-950 z-30 flex w-10 shrink-0 flex-col items-center gap-1 border-l py-2"
-	aria-label="右侧页面"
+	aria-label={m.ws_right_rail_nav_aria()}
 >
 	{#each items as it (it.key)}
 		{@const Icon = it.icon}

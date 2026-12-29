@@ -8,7 +8,7 @@
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import AgentImagePill from '../AgentImagePill.svelte';
 	import { configOptionButton, configOptionMenu } from './configOptionMenu';
-	import { reasoningEffortLabel, reasoningEffortOptions, type CatalogEffort } from './reasoningEffortOptions';
+	import { ModelMenuState } from './modelMenuState.svelte';
 	import { SlashMenu } from './slashMenu.svelte';
 	import AgentCommandMenu from './AgentCommandMenu.svelte';
 	import AgentAddMenu from './AgentAddMenu.svelte';
@@ -23,12 +23,12 @@
 	import { permissionState, permLabel, permissionOptions, loadPermission, selectPermission } from '../../permissionState.svelte';
 	import PermissionConfirm from './PermissionConfirm.svelte';
 	import PanelExpandToggle from './PanelExpandToggle.svelte';
-	import { PRESET_PROMPTS } from '../../presetPrompts';
+	import { presetPrompts } from '../../presetPrompts';
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { m } from '$lib/paraglide/messages';
+	import { localizeMainError } from '$lib/i18n/mainErrorText';
 	import { agentSession } from '../../agentSession.svelte';
-	import { modelOptionGroups, updateSessionModel } from '../../sessionModel';
-	import type { ModelEntry, ModelSelection as ModelSel, NativeSessionApi } from '../../sessionModel';
+	import type { NativeSessionApi } from '../../sessionModel';
 	import type { AgentCommand, Attached, ConfigOption, ContextUsage, PastedImage } from '../../agentPanel.types';
 
 	type Props = {
@@ -43,6 +43,7 @@
 		/** the agent takes images, so a pasted, dropped or picked one goes with the message */
 		takesImages: boolean;
 		usage: ContextUsage | null;
+		loading?: boolean;
 		onSend: (text: string, attached: Attached[], images: PastedImage[]) => void;
 		onStop: () => void;
 		onConfig: (id: string, value: string) => void;
@@ -79,7 +80,7 @@
 	const empty = $derived(!text.trim() && !images.list.length && !extras.length);
 
 	function send(): void {
-		if (props.working || empty) return;
+		if (props.working || props.loading || empty) return;
 		props.onSend(text, allAttached, images.list);
 		text = '';
 		images.clear();
@@ -115,127 +116,35 @@
 		text = slash.completion(command);
 	}
 
-	// ---- 模型 / 思考强度 ----
-	// 两条数据源，按宿主择一：
-	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
-	//   一致）；空白会话可设置启动模型，已启动会话保持原模型
-	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
-	let modelData = $state<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] } | null>(null);
+	// 模型 / 思考强度目录与切换逻辑在 ModelMenuState（按实际运行 agent 判断原生 DSH / DSH ACP fallback / 非 DSH ACP）
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
-	const currentChat = $derived.by(() => agentSession.chats.find((chat) => chat.id === agentSession.chat));
-	async function loadAgentModelInfo(current?: ModelSel): Promise<boolean> {
-		const load = (
-			window as unknown as {
-				texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: CatalogEffort[] }> };
-			}
-		).texpileAgent?.modelInfo;
-		if (!load) return false;
-		const result = await load().catch(() => null);
-		if (!result || !Array.isArray(result.models)) return false;
-		modelData = { ...result, current: current ?? result.current };
-		return true;
-	}
-
+	const modelMenu = new ModelMenuState({
+		nativeSession: () => nativeSession,
+		currentChat: () => agentSession.chats.find((chat) => chat.id === agentSession.chat),
+		sessionId: () => agentSession.chat,
+		config: () => props.config,
+		agent: () => agentSession.agent,
+		native: () => agentSession.isNative
+	});
 	$effect(() => {
-		if (nativeSession?.modelCatalog) {
-			void nativeSession
-				.modelCatalog()
-				.then(async (c) => {
-					const models: ModelEntry[] = [];
-					for (const g of c.groups ?? []) {
-						for (const m of g.models ?? []) {
-							models.push({
-								provider: g.id,
-								id: m.id,
-								name: m.name || m.id,
-								contextWindow: null,
-								efforts: m.reasoning?.efforts ? [...m.reasoning.efforts] : null
-							});
-						}
-					}
-					const current = c.default ?? { provider: null, model: null, reasoningEffort: null };
-					if (models.length) {
-						modelData = { models, current, efforts: [] };
-						return;
-					}
-					if (!(await loadAgentModelInfo(current))) modelData = { models, current, efforts: [] };
-				})
-				.catch(() => void loadAgentModelInfo());
-			return;
-		}
-		void loadAgentModelInfo();
-	});
-	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
-		if (!modelData) return;
-		const current = await updateSessionModel({
-			current: modelData.current,
-			patch,
-			sessionId: agentSession.chat,
-			launched: currentChat?.launched,
-			selectSessionModel: nativeSession?.selectModel
-		});
-		if (current) modelData = { ...modelData, current };
-	}
-	// 当前模型的可选思考强度：原生目录按模型声明（无则隐藏强度菜单），ACP 回落用全局四档
-	const currentEfforts = $derived.by(() => {
-		const cur = modelData?.current;
-		const m = modelData?.models.find((x) => x.provider === cur?.provider && x.id === cur?.model);
-		return reasoningEffortOptions(m?.efforts ?? modelData?.efforts ?? []);
+		modelMenu.watch();
 	});
 
-	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限）----
-	// 状态与读写逻辑在 permissionState.svelte.ts（写 DSH profile patch 的 defaultPreset，
-	// 与 DSH 设置界面同一落点），**新对话生效**；完全权限走确认框。
+	const switchingLabels = $derived(
+		Object.entries(agentSession.configSwitching).map(([id, value]) => {
+			const option = props.config.find((o) => o.id === id);
+			const choice = option?.choices.find((c) => c.value === value)?.name ?? value;
+			return m.agent_box_switching_to({ name: option?.name ?? id, choice });
+		})
+	);
+
+	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限，仅 DSH 会话显示；ACP 模式切换走 configOptions）----
 	const currentPermLabel = $derived(permLabel(permissionState.current.preset));
-	const permGroups = $derived.by(() => [{ label: '权限（新对话生效）', options: permissionOptions() }]);
+	const permGroups = $derived.by(() => [{ label: m.agent_box_permission_label(), options: permissionOptions() }]);
+	const permMenuOn = $derived(permissionState.current.available && (agentSession.isNative || agentSession.agent === 'dsh'));
+	const permError = $derived(permissionState.current.error);
 	$effect(() => {
 		loadPermission();
-	});
-	function applyPermission(preset: string): void {
-		selectPermission(preset);
-	}
-	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
-	const modelGroups = $derived(modelOptionGroups(modelData?.models ?? [], modelData?.current));
-	const effortGroups = $derived.by(() => {
-		const cur = modelData?.current.reasoningEffort ?? null;
-		return [
-			{
-				label: '思考强度',
-				options: [
-					{ value: '', label: '默认（跟随模型）', checked: cur === null },
-					...currentEfforts.map((option) => ({ ...option, checked: cur === option.value }))
-				]
-			}
-		];
-	});
-	const currentModelLabel = $derived.by(() => {
-		const cur = modelData?.current;
-		if (!cur?.provider) return '模型';
-		if (!cur.model || cur.model === 'default') return cur.provider;
-		const name = modelData?.models.find((model) => model.provider === cur.provider && model.id === cur.model)?.name ?? cur.model;
-		return `${cur.provider} · ${name}`;
-	});
-	const currentEffortLabel = $derived.by(() => {
-		const e = modelData?.current.reasoningEffort;
-		return e ? `思考 ${currentEfforts.find((option) => option.value === e)?.label ?? reasoningEffortLabel(e)}` : '思考 默认';
-	});
-	const chatRunsOn = $derived.by(() => {
-		const chat = currentChat;
-		const current = modelData?.current;
-		if (!chat?.launched || !current?.provider) return '';
-		if (!chat.agent) return '本对话启动模型未记录；模型选择仅影响新对话';
-		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
-		const currentModel = current.model && current.model !== 'default' ? current.model : null;
-		if (
-			chat.agent === current.provider &&
-			chatModel === currentModel &&
-			(chat.reasoningEffort ?? null) === (current.reasoningEffort ?? null)
-		)
-			return '';
-		const name = chatModel
-			? (modelData?.models.find((model) => model.provider === chat.agent && model.id === chatModel)?.name ?? chatModel)
-			: '默认模型';
-		return `本对话仍使用 ${chat.agent} · ${name}；上面的模型选择从新对话开始生效`;
 	});
 
 	// while the / menu is open the arrows, Enter, Tab and Escape are its; Enter only completes, a second one sends
@@ -263,9 +172,18 @@
 	}
 </script>
 
-{#snippet settingTrigger(attrs: Parameters<NonNullable<MenuTriggerProps['element']>>[0], label: string, hint: string, name?: string)}
+{#snippet settingTrigger(
+	attrs: Parameters<NonNullable<MenuTriggerProps['element']>>[0],
+	label: string,
+	hint: string,
+	name?: string,
+	busy = false,
+	disabled = false
+)}
 	<button
 		{...attrs}
+		{disabled}
+		aria-busy={busy || undefined}
 		class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
 		aria-label={name}
 		use:tip={hint}
@@ -279,7 +197,7 @@
 	{#if !text.trim() && !slash.open}
 		<!-- 预设快捷指令：空输入才出现，点一下填入，仍可编辑再发送 -->
 		<div class="mb-2 grid grid-cols-2 gap-1.5 @min-[34rem]:grid-cols-4">
-			{#each PRESET_PROMPTS as p (p.label)}
+			{#each presetPrompts() as p (p.id)}
 				<button
 					type="button"
 					class="border-surface-200-800 bg-surface-50-950 hover:border-primary-wash hover:bg-primary-tonal flex min-w-0 items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors"
@@ -327,11 +245,42 @@
 			aria-activedescendant={slash.open && slash.picked ? `${menuId}-${slash.picked.name}` : undefined}
 			bind:value={text}
 			bind:this={input}
+			disabled={props.loading}
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
-		{#if chatRunsOn}
-			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{chatRunsOn}</p>
+		{#if props.loading}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{m.agent_hist_restoring()}</p>
+		{/if}
+		{#if modelMenu.loading}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{m.agent_box_models_loading()}</p>
+		{/if}
+		{#if modelMenu.switching}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{m.agent_box_model_switching()}</p>
+		{/if}
+		{#if switchingLabels.length}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{switchingLabels.join('; ')}</p>
+		{/if}
+		{#if modelMenu.chatRunsOn}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{modelMenu.chatRunsOn}</p>
+		{/if}
+		{#if !modelMenu.acpModelOwns && !modelMenu.showModelMenu}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">
+				{modelMenu.capability.kind === 'unknown' ? m.agent_box_model_capability_checking() : m.agent_box_model_capability_none()}
+			</p>
+		{:else if modelMenu.showModelMenu && modelMenu.modelData && !modelMenu.loading && !modelMenu.modelError && !modelMenu.modelGroups.length}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{m.agent_box_models_empty()}</p>
+		{/if}
+		{#if modelMenu.modelError}
+			<p class="text-error-ink px-1 pt-1 text-[11px] leading-snug" role="alert">
+				{localizeMainError(modelMenu.modelError)}
+				{#if modelMenu.catalogFailed}
+					<button type="button" class="btn btn-xs preset-tonal ml-1" onclick={() => modelMenu.reload()}>{m.agent_panel_try_again()}</button>
+				{/if}
+			</p>
+		{/if}
+		{#if permError}
+			<p class="text-error-ink px-1 pt-1 text-[11px] leading-snug" role="alert">{localizeMainError(permError)}</p>
 		{/if}
 		<div class="border-surface-200-800 mt-1.5 flex items-end gap-1.5 border-t pt-1.5">
 			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -342,44 +291,65 @@
 					onImages={(files) => images.add(files)}
 					onAttachFile={() => (detached = null)}
 				/>
-				{#if modelData && modelGroups.length}
+				{#if modelMenu.showModelMenu && modelMenu.modelGroups.length}
 					<!-- 空白会话可以选启动模型；启动后保持原模型，其他会话使用新默认值 -->
 					<MenuDropdown
-						groups={modelGroups}
+						groups={modelMenu.modelGroups}
 						placement="bottom-start"
 						onSelect={(v) => {
 							const [provider, ...rest] = String(v).split('::');
-							void applyModel({ provider, model: rest.join('::') });
+							void modelMenu.applyModel({ provider, model: rest.join('::') });
 						}}
-					>
-						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, currentModelLabel, '切换模型（新对话生效；已启动的对话保持启动模型）')}
-						{/snippet}
-					</MenuDropdown>
-					<MenuDropdown
-						groups={effortGroups}
-						placement="bottom-start"
-						onSelect={(value) => void applyModel({ reasoningEffort: value || null })}
 					>
 						{#snippet trigger(attrs)}
 							{@render settingTrigger(
 								attrs,
-								currentEffortLabel,
-								currentChat?.launched ? '思考强度（新对话生效；已启动的对话保持启动模型）' : '思考强度（启动前可设置）'
+								modelMenu.currentModelLabel,
+								m.agent_box_switch_model_tip(),
+								undefined,
+								modelMenu.switching,
+								props.loading
 							)}
 						{/snippet}
 					</MenuDropdown>
-					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => applyPermission(String(v))}>
+				{/if}
+				{#if modelMenu.showEffortMenu && modelMenu.currentEfforts.length}
+					<MenuDropdown
+						groups={modelMenu.effortGroups}
+						placement="bottom-start"
+						onSelect={(value) => void modelMenu.applyModel({ reasoningEffort: value || null })}
+					>
 						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, currentPermLabel, '权限（新对话生效）')}
+							{@render settingTrigger(
+								attrs,
+								modelMenu.currentEffortLabel,
+								m.agent_box_effort_tip(),
+								undefined,
+								modelMenu.switching,
+								props.loading
+							)}
 						{/snippet}
 					</MenuDropdown>
-					<PanelExpandToggle />
 				{/if}
-				{#each props.config as option (option.id)}
-					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
+				{#if permMenuOn}
+					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => selectPermission(String(v))}>
 						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, configOptionButton(option), option.description ?? option.name, option.name)}
+							{@render settingTrigger(attrs, currentPermLabel, m.agent_box_permission_label())}
+						{/snippet}
+					</MenuDropdown>
+				{/if}
+				<PanelExpandToggle />
+				{#each props.config as option (option.id)}
+					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => void props.onConfig(option.id, v)}>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(
+								attrs,
+								configOptionButton(option),
+								option.description ?? option.name,
+								option.name,
+								!!agentSession.configSwitching[option.id],
+								props.loading
+							)}
 						{/snippet}
 					</MenuDropdown>
 				{/each}
@@ -405,7 +375,7 @@
 			{:else}
 				<button
 					class="btn-icon preset-filled-primary-500 size-7 shrink-0 rounded-lg p-0"
-					disabled={empty}
+					disabled={empty || props.loading}
 					use:tip={m.agent_panel_send()}
 					aria-label={m.agent_panel_send()}
 					onclick={send}

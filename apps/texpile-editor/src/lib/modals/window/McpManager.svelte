@@ -1,143 +1,175 @@
 <script lang="ts">
-	// 偏好设置 → AI 助手的 MCP 服务器管理：配置源头在插件设置，落盘时同步生成 DSH 的
-	// profile patch（一个 server = 一条 dsh-mcp-client 条目）。patch 是 startup 重载，
-	// 所以改动后重启 AGENT 对话即生效——面板自带「开新对话」就是重启。
-	type McpServer = { name: string; url: string; token: string };
-	type Api = {
-		mcpList?: () => Promise<{ servers?: McpServer[] }>;
-		mcpSet?: (servers: McpServer[]) => Promise<{ servers?: McpServer[] }>;
-		mcpTest?: (s: McpServer) => Promise<{ ok: boolean; serverInfo?: { name?: string } | null; tools?: number | null; error?: string }>;
-		zoteroToken?: () => Promise<{ token?: string | null }>;
-	};
-	function api(): Api | undefined {
-		return (window as unknown as { texpileAgent?: Api }).texpileAgent;
-	}
+	// 偏好设置 → AI 助手的外部 HTTP MCP 服务器管理。配置由宿主接口持久化（桌面端由 main 保存并加密 token），
+	// 改动在新对话 / 重启对话后生效。
+	import { onMount } from 'svelte';
+	import { McpManagerState } from './mcpManagerState.svelte';
+	import { agentSession, restartAgentSession } from '$lib/ai/agentPanel/agentSession.svelte';
+	import McpSessionNotice from '$lib/ai/agentPanel/ui/McpSessionNotice.svelte';
+	import { m } from '$lib/paraglide/messages';
 
-	let servers = $state<McpServer[] | null>(null);
-	let testing = $state<string | null>(null);
-	// name -> 测试结果；null = 没测，ok 时是工具数文本，否则是错误
-	let results = $state<Record<string, { ok: boolean; text: string }>>({});
-	let changed = $state(false);
+	const mcpState = new McpManagerState();
 	let name = $state('');
 	let url = $state('');
 	let token = $state('');
+	let formError = $state('');
 
-	$effect(() => {
-		void api()
-			?.mcpList?.()
-			.then((r) => (servers = Array.isArray(r?.servers) ? r.servers : []))
-			.catch(() => (servers = []));
+	onMount(() => {
+		void mcpState.load();
 	});
 
-	async function persist(next: McpServer[]): Promise<void> {
-		servers = next;
-		changed = true;
-		try {
-			const r = await api()?.mcpSet?.(next);
-			if (Array.isArray(r?.servers)) servers = r.servers;
-		} catch {
-			/* 落盘失败：界面保持已编辑状态，保存提示仍在 */
-		}
-	}
-
 	async function add(): Promise<void> {
-		const n = name.trim();
-		const u = url.trim();
-		if (!n || !u || servers === null) return;
-		if (servers.some((s) => s.name === n)) return;
-		await persist([...servers, { name: n, url: u, token: token.trim() }]);
-		name = '';
-		url = '';
-		token = '';
-	}
-
-	// 一键 Zotero：llm-for-zotero 的 MCP 端点写死，token 从它的 Zotero 偏好里自动读
-	async function addZotero(): Promise<void> {
-		if (servers === null || servers.some((s) => s.name === 'zotero')) return;
-		const t = await api()
-			?.zoteroToken?.()
-			.catch(() => ({ token: null }));
-		await persist([...servers, { name: 'zotero', url: 'http://127.0.0.1:23119/llm-for-zotero/mcp', token: t?.token ?? '' }]);
-	}
-
-	async function test(s: McpServer): Promise<void> {
-		testing = s.name;
-		try {
-			const r = await api()?.mcpTest?.(s);
-			results = {
-				...results,
-				[s.name]: r?.ok
-					? { ok: true, text: `已连通${r.tools != null ? ` · ${r.tools} 个工具` : ''}` }
-					: { ok: false, text: r?.error || '连接失败' }
-			};
-		} finally {
-			testing = null;
+		formError = (await mcpState.add(name, url, token)) ?? '';
+		if (!formError) {
+			name = '';
+			url = '';
+			token = '';
 		}
 	}
 
-	function remove(s: McpServer): void {
-		if (servers === null) return;
-		const { [s.name]: _drop, ...rest } = results;
-		results = rest;
-		void persist(servers.filter((x) => x.name !== s.name));
+	async function restartNow(): Promise<void> {
+		mcpState.restartNote = '';
+		mcpState.restarting = true;
+		try {
+			await restartAgentSession(undefined, { fresh: true });
+		} catch (e) {
+			mcpState.restartNote = e instanceof Error ? e.message : String(e);
+		} finally {
+			mcpState.restarting = false;
+		}
 	}
 </script>
 
 <div class="border-surface-200-800 border-b py-3">
 	<div class="flex items-start justify-between gap-6">
 		<div class="min-w-0">
-			<div class="text-sm">MCP 服务器</div>
+			<div class="text-sm">{m.mcp_mgr_title()}</div>
 			<div class="text-muted text-xs">
-				AGENT 对话的外接工具源（读写文献库等）。改动在 <b>重启对话</b> 后生效；Zotero 需在本机运行 llm-for-zotero 并开启 External MCP。
+				{m.mcp_mgr_desc_before()} <b>{m.mcp_mgr_restart_phrase()}</b>
+				{m.mcp_mgr_desc_after()}
 			</div>
 		</div>
-		<button type="button" class="btn btn-xs preset-tonal shrink-0 text-xs" onclick={() => void addZotero()}>+ Zotero 文献库</button>
+		<button
+			type="button"
+			class="btn btn-xs preset-tonal shrink-0 text-xs"
+			disabled={!mcpState.canMutate}
+			onclick={() => void mcpState.addOrRefreshZotero()}>{m.mcp_mgr_zotero_button()}</button
+		>
 	</div>
 
-	{#if servers === null}
-		<p class="text-muted px-1 py-3 text-center text-xs">读取中…</p>
-	{:else}
-		<div class="mt-2 flex flex-col gap-1">
-			{#each servers as s (s.name)}
-				<div class="surface-100-900 rounded-base flex items-center gap-2 border px-2 py-1.5">
-					<span class="preset-tonal-primary-500 rounded-full px-1.5 py-0.5 text-[10px] uppercase">{s.name}</span>
-					<span class="text-muted min-w-0 flex-1 truncate text-xs">{s.url}</span>
-					{#if results[s.name]}
-						<span class="shrink-0 text-xs {results[s.name].ok ? 'text-success-ink' : 'text-error-ink'}" title={results[s.name].text}>
-							{results[s.name].text.slice(0, 24)}
-						</span>
-					{/if}
-					<button
-						type="button"
-						class="btn btn-xs preset-tonal shrink-0 px-1.5 text-[11px]"
-						disabled={testing === s.name}
-						onclick={() => void test(s)}
-					>
-						{testing === s.name ? '测试中…' : '测试'}
-					</button>
-					<button
-						type="button"
-						class="btn-icon btn-icon-xs hover:preset-tonal hover:text-error-ink shrink-0"
-						aria-label="移除 {s.name}"
-						onclick={() => remove(s)}>✕</button
-					>
-				</div>
-			{/each}
-			{#if servers.length === 0}
-				<p class="text-muted px-1 py-1 text-xs">尚未配置。添加一个 MCP 端点（或点右上角一键接入 Zotero），AGENT 即获得它的全部工具。</p>
-			{/if}
+	{#if agentSession.mcp}
+		<div class="rounded-base surface-100-900 mt-1 py-1">
+			<div class="text-muted px-3 pt-1 text-[11px]">{m.mcp_mgr_session_mount_label()}</div>
+			<McpSessionNotice mcp={agentSession.mcp} />
 		</div>
+	{/if}
+
+	{#if mcpState.status === 'unsupported'}
+		<p class="text-warning-ink px-1 pt-2 text-xs">{mcpState.unsupported}</p>
+	{:else if mcpState.servers === null && (mcpState.status === 'idle' || mcpState.status === 'loading')}
+		<p class="text-muted px-1 py-3 text-center text-xs">{m.mcp_mgr_loading()}</p>
+	{:else}
+		{#if mcpState.status === 'error'}
+			<div class="flex items-center justify-between gap-2 px-1 pt-2">
+				<p class="text-error-ink text-xs" role="alert">{mcpState.loadError || mcpState.saveError || m.mcp_mgr_op_failed()}</p>
+				<button type="button" class="btn btn-xs preset-tonal shrink-0 text-xs" onclick={() => void mcpState.load()}>
+					{m.agent_panel_try_again()}
+				</button>
+			</div>
+		{:else if mcpState.status === 'conflict'}
+			<div class="flex items-center justify-between gap-2 px-1 pt-2">
+				<p class="text-error-ink text-xs" role="alert">
+					{mcpState.saveError || m.main_err_mcp_conflict()}
+				</p>
+				<button type="button" class="btn btn-xs preset-tonal shrink-0 text-xs" onclick={() => void mcpState.load()}>
+					{m.mcp_mgr_reload()}
+				</button>
+			</div>
+		{/if}
+		{#if mcpState.servers !== null}
+			<div class="mt-2 flex flex-col gap-1">
+				{#each mcpState.servers as s (s.name)}
+					<div class="surface-100-900 rounded-base flex items-center gap-2 border px-2 py-1.5">
+						<span class="preset-tonal-primary-500 rounded-full px-1.5 py-0.5 text-[10px] uppercase">{s.name}</span>
+						<span class="text-muted min-w-0 flex-1 truncate text-xs" title={s.url}>{s.url}</span>
+						{#if s.hasToken}
+							<span class="text-muted shrink-0 text-[10px]" title={m.mcp_mgr_token_saved_title()}>{m.mcp_mgr_token_configured()}</span>
+						{/if}
+						{#if mcpState.results[s.name]}
+							<span
+								class="shrink-0 text-xs {mcpState.results[s.name].ok ? 'text-success-ink' : 'text-error-ink'}"
+								title={mcpState.results[s.name].text}
+							>
+								{mcpState.results[s.name].text.slice(0, 28)}
+							</span>
+						{/if}
+						<button
+							type="button"
+							class="btn btn-xs preset-tonal shrink-0 px-1.5 text-[11px]"
+							disabled={mcpState.testing === s.name}
+							onclick={() => void mcpState.test(s)}
+						>
+							{mcpState.testing === s.name ? m.mcp_mgr_testing() : m.mcp_mgr_test()}
+						</button>
+						<button
+							type="button"
+							class="btn-icon btn-icon-xs hover:preset-tonal hover:text-error-ink shrink-0"
+							aria-label={m.mcp_mgr_remove_server({ name: s.name })}
+							disabled={!mcpState.canMutate}
+							onclick={() => void mcpState.remove(s.name)}>✕</button
+						>
+					</div>
+				{/each}
+				{#if mcpState.servers.length === 0 && mcpState.status === 'ready'}
+					<p class="text-muted px-1 py-1 text-xs">{m.mcp_mgr_empty_hint()}</p>
+				{/if}
+			</div>
+		{/if}
 
 		<div class="mt-2 flex flex-wrap items-center gap-1">
-			<input class="input w-28 text-xs" placeholder="名称" bind:value={name} />
-			<input class="input min-w-40 flex-1 text-xs" placeholder="http://127.0.0.1:23119/…/mcp" bind:value={url} />
-			<input class="input w-36 text-xs" placeholder="Bearer token（可选）" bind:value={token} />
-			<button type="button" class="btn btn-xs preset-tonal text-xs" disabled={!name.trim() || !url.trim()} onclick={() => void add()}
-				>添加</button
+			<input class="input w-28 text-xs" placeholder={m.mcp_mgr_name_placeholder()} aria-label={m.mcp_mgr_name_label()} bind:value={name} />
+			<input
+				class="input min-w-40 flex-1 text-xs"
+				placeholder="http://127.0.0.1:23119/…/mcp"
+				aria-label={m.mcp_mgr_url_label()}
+				bind:value={url}
+			/>
+			<input
+				class="input w-36 text-xs"
+				type="password"
+				autocomplete="off"
+				placeholder={m.mcp_mgr_token_placeholder()}
+				aria-label="MCP token"
+				bind:value={token}
+			/>
+			<button
+				type="button"
+				class="btn btn-xs preset-tonal text-xs"
+				disabled={!name.trim() || !url.trim() || !mcpState.canMutate}
+				onclick={() => void add()}>{m.mcp_mgr_add()}</button
 			>
 		</div>
-		{#if changed}
-			<p class="text-muted mt-1.5 px-1 text-xs">已保存。<b>重启 AGENT 对话</b>（面板右上历史菜单 → 开新对话）后生效。</p>
+		{#if formError && mcpState.status !== 'conflict'}
+			<p class="text-error-ink mt-1.5 px-1 text-xs">{formError}</p>
+		{/if}
+		{#if mcpState.zoteroNote}
+			<p class="text-warning-ink mt-1.5 px-1 text-xs">{mcpState.zoteroNote}</p>
+		{/if}
+		{#if mcpState.changed}
+			<div class="rounded-base preset-tonal mt-2 flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 text-xs">
+				<span>{m.mcp_mgr_saved_lead()} <b>{m.mcp_mgr_saved_phrase()}</b> {m.mcp_mgr_saved_tail()}</span>
+				<button
+					type="button"
+					class="btn btn-xs preset-filled-primary-500 shrink-0 text-xs"
+					disabled={agentSession.state !== 'ready' || mcpState.restarting}
+					title={agentSession.state === 'ready' ? m.mcp_mgr_restart_now_hint() : m.mcp_mgr_restart_unavailable_hint()}
+					onclick={() => void restartNow()}
+				>
+					{mcpState.restarting ? m.mcp_mgr_restarting() : m.mcp_mgr_restart_now()}
+				</button>
+			</div>
+			{#if mcpState.restartNote}
+				<p class="text-error-ink mt-1 px-1 text-xs">{mcpState.restartNote}</p>
+			{/if}
 		{/if}
 	{/if}
 </div>

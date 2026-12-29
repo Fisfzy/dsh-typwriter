@@ -142,7 +142,11 @@ it('reports a missing terminal event as a timeout, not a successful edit', async
 	const result = nativeSessionBridge()!.prompt([{ type: 'text', text: 'Edit' }]);
 	event('assistant/message', { message: { content: [{ type: 'text', text: 'Still working' }] } });
 	await vi.advanceTimersByTimeAsync(180000);
-	await expect(result).resolves.toMatchObject({ ok: false, stopReason: 'error' });
+	await expect(result).resolves.toMatchObject({
+		ok: false,
+		stopReason: 'error',
+		error: 'No agent turn-end event received (3-minute timeout)'
+	});
 });
 
 it('does not get stuck if Stop is pressed before the prompt RPC replies', async () => {

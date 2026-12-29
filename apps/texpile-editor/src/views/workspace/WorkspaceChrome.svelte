@@ -21,7 +21,9 @@
 	import PaneSplitter from '$lib/components/PaneSplitter.svelte';
 	import { ShieldQuestion } from '@lucide/svelte';
 	import { acpBridge } from '$lib/ai/agentPanel/acpBridge';
+	import { nativeSessionBridge } from '$lib/ai/agentPanel/nativeBridge';
 	import { panelTabOff } from '$lib/ai/agentPanel/agentOffer.svelte';
+	import { aiRunPermitted } from '$lib/ai/aiPermission.svelte';
 	import type GlobalSearch from '$lib/search/GlobalSearch.svelte';
 	import type { PaneLayout } from '$lib/workspace/paneLayout.svelte';
 	import type { TerminalDockState } from '$lib/workspace/terminalDockState.svelte';
@@ -96,15 +98,18 @@
 	});
 
 	// the AGENT pane can run here: the bridge exists and AI is not turned off (same gate as LayoutControls)
-	const agentOn = $derived(!panelTabOff() && !!acpBridge());
+	const agentOn = $derived(!panelTabOff() && aiRunPermitted() && (!!nativeSessionBridge() || !!acpBridge()));
 
 	// 一进工作区就后台预拉起 dsh：acp 冷启动实测 9-16s（冷盘 + Defender 扫描 + 插件装载），
 	// 等用户点开 AGENT 面板再起就是一段转圈；prewarm 幂等，面板真开时直接复用待命进程。
+	// 许可、宿主与工作区都在才预热；开启后 agentOn 由 false 翻 true 只跑一次，至多一次预热。
 	// DSH 宿主里 AGENT 走原生会话（texpileSession），不再需要 ACP 子进程，跳过预热
 	$effect(() => {
-		if (!agentOn) return;
-		if ((window as unknown as { texpileSession?: unknown }).texpileSession) return;
-		void (window as unknown as { texpileAcp?: { prewarm?: () => Promise<unknown> } }).texpileAcp?.prewarm?.();
+		if (!agentOn || guest || !workspaceRoot.current || fileMode.current) return;
+		if (nativeSessionBridge() || (window as unknown as { texpileSession?: unknown }).texpileSession) return;
+		const prewarm = (window as unknown as { texpileAcp?: { prewarm?: () => Promise<unknown> } }).texpileAcp?.prewarm;
+		if (typeof prewarm !== 'function') return;
+		Promise.resolve(prewarm()).catch(() => {});
 	});
 
 	// ---- 侧栏开合动画期间的编辑器宽度钉住 ----
@@ -325,7 +330,7 @@
 	{#if !fileMode.current}
 		<RightRail
 			pdfOpen={layout.pdfPaneOpen && !layout.pdfPopout}
-			agentOpen={layout.agentPaneOpen}
+			agentOpen={layout.agentPaneOpen && agentOn}
 			scmOpen={layout.reviewOpen}
 			{agentOn}
 			onTogglePdf={() => layout.togglePdfPane()}

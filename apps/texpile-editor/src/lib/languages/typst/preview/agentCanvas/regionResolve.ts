@@ -5,6 +5,8 @@
 // 查看器的点击处理（实测，同源旧页里是可以的）。所以收集模式开启时画布对指针
 // 完全放行（pointer-events:none），点击直接落在预览上——用户点的就是真点击。
 
+import { m } from '$lib/paraglide/messages';
+
 export type JumpCorner = {
 	/** 绝对路径，tinymist 原样给出 */
 	filepath: string;
@@ -36,12 +38,12 @@ let waiting: Waiting | null = null;
  */
 export function collectNextJump(timeoutMs = 10000): Promise<JumpCorner> {
 	if (collector) collector = null;
-	if (waiting) waiting.reject(new Error('上一个角点还没回来'));
+	if (waiting) waiting.reject(new Error(m.canvas_err_prev_corner_pending()));
 	return new Promise<JumpCorner>((resolve, reject) => {
 		const timer = setTimeout(() => {
 			if (waiting?.reject === rejectRef) {
 				waiting = null;
-				reject(new Error('角点解析超时：预览页没响应这次点击'));
+				reject(new Error(m.canvas_err_corner_timeout()));
 			}
 		}, timeoutMs);
 		const rejectRef = reject;

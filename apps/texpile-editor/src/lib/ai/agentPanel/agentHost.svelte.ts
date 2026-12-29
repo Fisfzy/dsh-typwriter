@@ -7,6 +7,10 @@ export type AgentHost = {
 	writeText(path: string, content: string): Promise<void>;
 	paperText(path: string): string | null;
 	applyPaperProposal(path: string, expected: string, next: string, stillValid: () => boolean): Promise<boolean>;
+	/** strict revert of a modified file: disk and buffer must both still equal expectedAfter */
+	revertFileIfUnchanged?(path: string, expectedAfter: string, before: string, stillValid: () => boolean): Promise<boolean>;
+	/** exclusive create of a file the turn deleted, only while its path is still absent */
+	restoreDeletedFile?(path: string, before: string, stillValid: () => boolean): Promise<boolean>;
 	/** the agent reads the files from disk, so what is typed goes there before a turn starts */
 	flushPendingSave(): Promise<void>;
 	/** the reader's selection as a span of the open file's text, given whole; null with none */

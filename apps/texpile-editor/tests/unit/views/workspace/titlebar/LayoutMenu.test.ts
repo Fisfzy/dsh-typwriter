@@ -3,12 +3,14 @@ import { it, expect, afterEach } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import LayoutMenu from '../../../../../src/views/workspace/titlebar/LayoutMenu.svelte';
 import { layout } from '../../../../../src/lib/storage/layout';
+import { setLocale } from '$lib/paraglide/runtime';
 
 let app: Record<string, unknown> | null = null;
 afterEach(() => {
 	if (app) unmount(app);
 	app = null;
 	document.body.innerHTML = '';
+	setLocale('en', { reload: false });
 });
 
 const panes = { sidebarOpen: true, pdfPaneOpen: true, pdfPopout: false, toggleSidebar() {}, togglePdfPane() {}, setPdfPopout() {} };
@@ -46,4 +48,26 @@ it('leaves the split alone where the preview cannot split', () => {
 	flushSync();
 	expect(layout.current.pdfSplit).toBe(before);
 	expect(document.querySelector('[role=menu]')).not.toBeNull();
+});
+
+it('localizes the three-column layout option per UI locale', async () => {
+	try {
+		for (const [locale, label] of [
+			['en', 'Three columns'],
+			['zh-Hans', '横向三栏'],
+			['zh-Hant', '橫向三欄']
+		] as const) {
+			if (app) await unmount(app);
+			app = null;
+			document.body.innerHTML = '';
+			setLocale(locale, { reload: false });
+			openMenu(true);
+			const radios = [...document.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]')];
+			const three = radios.find((b) => b.getAttribute('aria-label') === label);
+			expect(three, `three-column radio for ${locale}`).toBeDefined();
+			expect(three!.getAttribute('data-tip')).toBe(label);
+		}
+	} finally {
+		setLocale('en', { reload: false });
+	}
 });

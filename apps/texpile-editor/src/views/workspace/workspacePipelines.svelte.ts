@@ -10,6 +10,8 @@ import { CompilePipeline } from '$lib/workspace/compilePipeline.svelte';
 import { projectConfigSync as projectConfig, compileConfig } from '$lib/workspace/projectConfigSync.svelte';
 import { texFiles, mainFile, workspaceRoot } from '$lib/workspace/workspaceStore';
 import { settings } from '$lib/settings';
+import { panelTabOff } from '$lib/ai/agentPanel/agentOffer.svelte';
+import { aiRunPermitted } from '$lib/ai/aiPermission.svelte';
 import { WorkspaceCompileState } from './workspaceCompileState.svelte';
 import { WorkspaceNav } from './workspaceNav.svelte';
 import type { WorkspaceDoc } from './workspaceDoc.svelte';
@@ -88,6 +90,7 @@ export function createWorkspacePipelines(d: PipelineDeps) {
 	// 画布圈选送出后把 AGENT 面板拉到眼前：右栏优先拉起，底部 dock 也切到 agent 页（谁在用听谁的）
 	$effect(() => {
 		function h(): void {
+			if (!aiRunPermitted() || panelTabOff()) return;
 			const dock = d.termDock();
 			d.layout().setAgentPane(true);
 			dock.agentRequest = true;

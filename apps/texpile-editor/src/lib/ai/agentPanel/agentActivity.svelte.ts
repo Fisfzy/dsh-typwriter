@@ -1,6 +1,9 @@
 // 圈选 → AGENT 的"轻量活动条"：不抢占主视图，用 toast 汇报进度，用户点「查看」才打开 AGENT 面板。
 // 自动打开面板只在两种情况下发生：设置里显式开启，或需要用户作答/出错（见 agentSession / fail）。
 import { toaster } from '$lib/modals/toaster-svelte';
+import { m } from '$lib/paraglide/messages';
+import { localizeMainError } from '$lib/i18n/mainErrorText';
+import { panelTabOff } from './agentOffer.svelte';
 
 const AUTO_OPEN_KEY = 'texpile:agent-auto-open';
 const TOAST_ID = 'typwriter-agent-activity';
@@ -31,6 +34,7 @@ export function setAgentAutoOpen(on: boolean): void {
 
 /** 打开 AGENT 面板（右栏优先，底部 dock 也切过去）；这是唯一"抢视图"的入口 */
 export function showAgentPanel(): void {
+	if (panelTabOff()) return;
 	try {
 		window.dispatchEvent(new CustomEvent('typwriter:agent-show'));
 	} catch {
@@ -70,11 +74,11 @@ export function beginAgentActivity(activity: AgentActivityInfo): void {
 		toaster.create({
 			id: TOAST_ID,
 			type: 'loading',
-			title: 'AGENT 正在修改…',
+			title: m.agent_turn_activity_editing(),
 			description: intent ? `${where} · ${intent}` : where,
 			duration: 0,
 			closable: false,
-			action: { label: '查看', onClick: showAgentPanel }
+			action: { label: m.agent_turn_view_action(), onClick: showAgentPanel }
 		});
 	} catch {
 		/* toast 不可用时不影响主流程 */
@@ -91,11 +95,11 @@ export function finishAgentActivity(): void {
 		toaster.create({
 			id: TOAST_ID,
 			type: 'success',
-			title: 'AGENT 修改完成',
-			description: '可查看差异与回退',
+			title: m.agent_turn_activity_done(),
+			description: m.agent_turn_activity_done_desc(),
 			duration: 6000,
 			closable: true,
-			action: { label: '查看', onClick: showAgentPanel }
+			action: { label: m.agent_turn_view_action(), onClick: showAgentPanel }
 		});
 	} catch {
 		/* ignore */
@@ -111,11 +115,11 @@ export function failAgentActivity(message: string): void {
 		toaster.create({
 			id: TOAST_ID,
 			type: 'error',
-			title: 'AGENT 修改失败',
-			description: String(message || '').slice(0, 140),
+			title: m.agent_turn_activity_failed(),
+			description: localizeMainError(message).slice(0, 140),
 			duration: 10000,
 			closable: true,
-			action: { label: '查看', onClick: showAgentPanel }
+			action: { label: m.agent_turn_view_action(), onClick: showAgentPanel }
 		});
 	} catch {
 		/* ignore */
@@ -130,12 +134,12 @@ export function warnScopeViolation(message: string, onRevert: () => void | Promi
 		toaster.create({
 			id: 'typwriter-scope-violation',
 			type: 'warning',
-			title: 'AGENT 修改超出圈选范围',
-			description: String(message || '').slice(0, 160),
+			title: m.agent_turn_scope_violation(),
+			description: localizeMainError(message).slice(0, 160),
 			duration: 0,
 			closable: true,
 			action: {
-				label: '回退本轮',
+				label: m.agent_revert_turn(),
 				onClick: () => {
 					void onRevert();
 					try {

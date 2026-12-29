@@ -3,16 +3,17 @@
 // AgentPromptBox 只渲染状态。
 // 注意：box 是浅响应——所有状态变更都必须整体替换 current，嵌套属性赋值不会触发更新。
 import { box } from '$lib/runes/box.svelte';
+import { m } from '$lib/paraglide/messages';
+import { localizeMainError } from '$lib/i18n/mainErrorText';
 
-const PERM_LABELS: Record<string, string> = {
-	'read-only': '仅可查看',
-	'workspace-write': '工作区内修改',
-	'danger-full-access': '完全权限'
-};
+const PERM_VALUES = ['read-only', 'workspace-write', 'danger-full-access'];
 
 export const permissionState = box({
 	preset: 'workspace-write',
 	loaded: false,
+	/** host answered permissionGet successfully and permissionSet exists */
+	available: false,
+	error: '',
 	/** 完全权限的确认框：选了 danger 后置真，确认/取消各走各的 */
 	confirming: false,
 	confirmChecked: false,
@@ -25,20 +26,54 @@ export function patchState(patch: Partial<typeof permissionState.current>): void
 }
 
 export function permLabel(preset: string): string {
-	return PERM_LABELS[preset] ?? preset;
+	switch (preset) {
+		case 'read-only':
+			return m.agent_perm_read_only();
+		case 'workspace-write':
+			return m.agent_perm_workspace_write();
+		case 'danger-full-access':
+			return m.agent_perm_danger_full_access();
+		default:
+			return preset;
+	}
 }
 
 export function permissionOptions(): { value: string; label: string; checked: boolean }[] {
-	return Object.entries(PERM_LABELS).map(([value, label]) => ({ value, label, checked: value === permissionState.current.preset }));
+	return PERM_VALUES.map((value) => ({ value, label: permLabel(value), checked: value === permissionState.current.preset }));
 }
 
-export function loadPermission(): void {
-	void (window as unknown as { texpileAgent?: { permissionGet?: () => Promise<{ preset?: string }> } }).texpileAgent
-		?.permissionGet?.()
+let loading = false;
+export function loadPermission(force = false): void {
+	if (loading) return;
+	if (permissionState.current.loaded && !force) return;
+	const api = (
+		window as unknown as {
+			texpileAgent?: {
+				permissionGet?: () => Promise<{ ok?: boolean; preset?: string; error?: string }>;
+				permissionSet?: (s: string) => Promise<{ ok?: boolean; error?: string }>;
+			};
+		}
+	).texpileAgent;
+	if (!api?.permissionGet || !api.permissionSet) {
+		patchState({ loaded: true, available: false });
+		return;
+	}
+	loading = true;
+	void api
+		.permissionGet()
 		.then((r) => {
-			patchState({ preset: r?.preset ?? permissionState.current.preset, loaded: true });
+			if (r && r.ok !== false && typeof r.preset === 'string') {
+				patchState({ preset: r.preset, loaded: true, available: true, error: '' });
+			} else {
+				patchState({ loaded: true, available: false, error: r?.error ? localizeMainError(r.error) : '' });
+			}
 		})
-		.catch(() => patchState({ loaded: true }));
+		.catch((e) => {
+			patchState({ loaded: true, available: false, error: e instanceof Error ? e.message : String(e) });
+		})
+		.finally(() => {
+			loading = false;
+		});
 }
 
 /** 选了新预设：danger 走确认框，其余直接落盘 */
@@ -52,16 +87,27 @@ export function selectPermission(preset: string): void {
 }
 
 async function commitPermission(preset: string): Promise<void> {
-	const api = (window as unknown as { texpileAgent?: { permissionSet?: (s: string) => Promise<{ ok?: boolean }> } }).texpileAgent;
-	if (!api?.permissionSet) return;
+	const api = (
+		window as unknown as {
+			texpileAgent?: { permissionSet?: (s: string) => Promise<{ ok?: boolean; error?: string }> };
+		}
+	).texpileAgent;
+	if (!api?.permissionSet) {
+		patchState({ available: false, error: m.agent_perm_host_unsupported() });
+		return;
+	}
 	try {
 		const r = await api.permissionSet(preset);
-		if (r?.ok) patchState({ preset });
-	} catch {
-		/* 写盘失败：保持现状 */
+		if (!r?.ok) {
+			patchState({ error: localizeMainError(r?.error, m.agent_perm_write_failed()) });
+			return;
+		}
+		patchState({ preset, error: '' });
+	} catch (e) {
+		patchState({ error: e instanceof Error ? e.message : String(e) });
+		return;
 	}
-	// 权限预设只影响新建会话（DSH 设计如此）——"实时生效"的另一半：立即以新权限
-	// 重建当前对话（fresh），用户不必再手动开新对话。旧会话在 DSH 侧栏仍可回看。
+	// 权限预设只影响新建会话——以新权限重建当前对话（fresh），旧会话仍保留在列表里。
 	try {
 		const { agentSession, restartAgentSession } = await import('./agentSession.svelte');
 		if (agentSession.chat || agentSession.state === 'ready') await restartAgentSession(undefined, { fresh: true });

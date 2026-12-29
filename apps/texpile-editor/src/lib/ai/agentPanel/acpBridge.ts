@@ -1,5 +1,5 @@
 // The window's side of the agent conversation (preload's texpileAcp). Absent outside the desktop app
-import type { AcpEvent, ChatInfo, PromptResult, StartResult } from './agentPanel.types';
+import type { AcpEvent, ChatInfo, ChatListResult, PromptResult, StartResult } from './agentPanel.types';
 
 export type AcpBridge = {
 	detect(): Promise<Record<string, boolean>>;
@@ -8,9 +8,10 @@ export type AcpBridge = {
 	prompt(blocks: unknown[]): Promise<PromptResult>;
 	cancel(): void;
 	answer(id: string, optionId: string | null): void;
-	setConfig(configId: string, value: string): Promise<void>;
-	chats(): Promise<ChatInfo[]>;
-	openChat(id: string): Promise<{ ok: boolean; error?: string }>;
+	setConfig(configId: string, value: string): Promise<void | { ok?: boolean; configOptions?: unknown[]; error?: string }>;
+	/** structured failure result from main; legacy array results are still accepted by the session */
+	chats(): Promise<ChatListResult | ChatInfo[]>;
+	openChat(id: string): Promise<{ ok: boolean; error?: string; chat?: string; configOptions?: unknown[] }>;
 	/** rename a chat in Typwriter's history */
 	renameChat?(id: string, title: string): Promise<{ ok: boolean; error?: string }>;
 	/** remove a chat from Typwriter's history without deleting the DSH session */

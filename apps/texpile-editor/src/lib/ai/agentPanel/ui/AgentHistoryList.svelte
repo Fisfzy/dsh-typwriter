@@ -5,6 +5,8 @@
 	import { agentSession, restartAgentSession } from '../agentSession.svelte';
 	import { agentAutoOpen, setAgentAutoOpen } from '../agentActivity.svelte';
 	import type { ChatInfo } from '../agentPanel.types';
+	import { m } from '$lib/paraglide/messages';
+	import { localizeMainError } from '$lib/i18n/mainErrorText';
 
 	type Props = {
 		/** a popover closes itself after a pick; the empty state has nowhere to close */
@@ -29,16 +31,17 @@
 		const ms = Date.now() - Date.parse(iso);
 		if (!Number.isFinite(ms) || ms < 0) return '';
 		const min = Math.round(ms / 60000);
-		if (min < 1) return '刚刚';
-		if (min < 60) return `${min} 分钟前`;
+		if (min < 1) return m.agent_hist_just_now();
+		if (min < 60) return min === 1 ? m.agent_hist_minutes_ago_one({ count: min }) : m.agent_hist_minutes_ago_other({ count: min });
 		const h = Math.round(min / 60);
-		if (h < 24) return `${h} 小时前`;
+		if (h < 24) return h === 1 ? m.agent_hist_hours_ago_one({ count: h }) : m.agent_hist_hours_ago_other({ count: h });
 		const d = Math.round(h / 24);
-		if (d < 30) return `${d} 天前`;
+		if (d < 30) return d === 1 ? m.agent_hist_days_ago_one({ count: d }) : m.agent_hist_days_ago_other({ count: d });
 		return new Date(ms < 0 ? Date.now() : Date.parse(iso)).toLocaleDateString();
 	}
 
 	async function resume(id: string): Promise<void> {
+		if (agentSession.chatLoading || agentSession.state !== 'ready') return;
 		props.onPicked?.();
 		await agentSession.openChat(id);
 	}
@@ -71,17 +74,18 @@
 
 <div class="flex min-h-0 flex-col gap-1">
 	<div class="flex items-center justify-between px-1">
-		<span class="text-muted text-xs">历史对话（{sorted.length}）</span>
+		<span class="text-muted text-xs">{m.agent_hist_heading({ count: sorted.length })}</span>
 		<!-- 开新对话就摆在历史标题旁边，一眼可见 -->
 		<button
 			class="hover:preset-tonal text-muted hover:text-primary-ink rounded-base flex items-center gap-1 px-1.5 py-0.5 text-[11px]"
-			title="开新对话"
+			title={m.agent_panel_new_chat()}
+			disabled={agentSession.chatLoading}
 			onclick={() => {
 				props.onPicked?.();
 				void restartAgentSession(undefined, { fresh: true });
 			}}
 		>
-			<MessageSquarePlus class="size-3" />新对话
+			<MessageSquarePlus class="size-3" />{m.agent_panel_new_chat()}
 		</button>
 	</div>
 	<div class="max-h-56 overflow-y-auto">
@@ -93,24 +97,28 @@
 				{#if renamingId === chat.id}
 					<input
 						class="input min-w-0 flex-1 py-0 font-mono text-xs"
-						aria-label="对话名称"
+						aria-label={m.agent_hist_name_label()}
 						bind:value={titleDraft}
 						onkeydown={(e) => onRenameKeydown(e, chat)}
 					/>
 					<button
 						class="btn-icon btn-icon-sm text-primary-ink shrink-0"
-						title="保存名称"
-						aria-label="保存名称"
+						title={m.agent_hist_save_name()}
+						aria-label={m.agent_hist_save_name()}
 						onclick={() => void saveRename(chat)}><Check class="size-3.5" /></button
 					>
 					<button
 						class="btn-icon btn-icon-sm text-muted shrink-0"
-						title="取消重命名"
-						aria-label="取消重命名"
+						title={m.agent_hist_cancel_rename()}
+						aria-label={m.agent_hist_cancel_rename()}
 						onclick={() => (renamingId = null)}><X class="size-3" /></button
 					>
 				{:else}
-					<button class="hover:text-primary-ink min-w-0 flex-1 truncate py-0.5 text-left font-mono" onclick={() => void resume(chat.id)}>
+					<button
+						class="hover:text-primary-ink min-w-0 flex-1 truncate py-0.5 text-left font-mono"
+						disabled={agentSession.chatLoading || agentSession.state !== 'ready'}
+						onclick={() => void resume(chat.id)}
+					>
 						{chat.title ?? chat.id.replace(/^session-/, '').slice(0, 8)}
 					</button>
 					<span class="text-muted shrink-0">{ago(chat.updatedAt)}</span>
@@ -118,15 +126,15 @@
 					{#if agentSession.managesChats}
 						<button
 							class="btn-icon btn-icon-sm text-muted shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-							title="在 Typwriter 中重命名"
-							aria-label="在 Typwriter 中重命名 {chat.title ?? chat.id}"
+							title={m.agent_hist_rename_tip()}
+							aria-label={m.agent_hist_rename_aria({ name: chat.title ?? chat.id })}
 							onclick={() => beginRename(chat)}><Pencil class="size-3" /></button
 						>
 						{#if chat.id !== agentSession.chat}
 							<button
 								class="btn-icon btn-icon-sm text-muted hover:text-error-ink shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-								title="从 Typwriter 列表移除"
-								aria-label="从 Typwriter 列表移除 {chat.title ?? chat.id}"
+								title={m.agent_hist_remove_tip()}
+								aria-label={m.agent_hist_remove_aria({ name: chat.title ?? chat.id })}
 								onclick={() => void forget(chat)}><X class="size-3" /></button
 							>
 						{/if}
@@ -134,11 +142,30 @@
 				{/if}
 			</div>
 		{:else}
-			<p class="text-muted px-2 py-3 text-center text-xs">还没有历史对话</p>
+			{#if !agentSession.chatsError}
+				<p class="text-muted px-2 py-3 text-center text-xs">{m.agent_hist_empty()}</p>
+			{/if}
 		{/each}
 	</div>
+	{#if agentSession.chatsLoading}
+		<p class="text-muted px-1 text-[11px]" role="status">{m.agent_hist_loading()}</p>
+	{/if}
+	{#if agentSession.chatLoading}
+		<p class="text-muted px-1 text-[11px]" role="status">{m.agent_hist_restoring()}</p>
+	{/if}
 	{#if error}
-		<p class="text-error-ink px-1 text-[11px]">{error}</p>
+		<p class="text-error-ink px-1 text-[11px]">{localizeMainError(error)}</p>
+	{/if}
+	{#if agentSession.chatsError}
+		<p class="text-error-ink px-1 text-[11px]" role="alert">
+			{m.agent_hist_load_failed({ error: localizeMainError(agentSession.chatsError) })}
+			<button
+				type="button"
+				class="btn btn-xs preset-tonal ml-1"
+				disabled={agentSession.chatsLoading}
+				onclick={() => void agentSession.listChats()}>{m.agent_panel_try_again()}</button
+			>
+		</p>
 	{/if}
 	<label class="text-muted flex cursor-pointer items-center gap-1.5 px-1 text-[11px]">
 		<input
@@ -147,15 +174,21 @@
 			checked={agentAutoOpen()}
 			onchange={(e) => setAgentAutoOpen(e.currentTarget.checked)}
 		/>
-		圈选发送后自动打开 AGENT 面板
+		{m.agent_hist_auto_open()}
 	</label>
 	{#if agentSession.agentWorkspace}
-		<p class="text-muted truncate px-1 text-[11px]" title={agentSession.agentWorkspace}>AGENT 工作区：{agentSession.agentWorkspace}</p>
+		<p class="text-muted truncate px-1 text-[11px]" title={agentSession.agentWorkspace}>
+			{m.agent_ws_label({ path: agentSession.agentWorkspace })}
+		</p>
 	{/if}
 	{#if agentSession.agentWorkspaceNote}
-		<p class="text-warning-ink px-1 text-[11px]">{agentSession.agentWorkspaceNote}（已回退论文文件夹）</p>
+		<p class="text-warning-ink px-1 text-[11px]">{m.agent_ws_fallback_reason({ reason: agentSession.agentWorkspaceNote })}</p>
 	{/if}
 	<p class="text-muted px-1 text-[11px] leading-relaxed">
-		列表仅显示由 Typwriter 管理的对话；重命名仅作用于 Typwriter，从列表移除不会删除 DSH 中的会话。
+		{#if agentSession.managesChats}
+			{m.agent_hist_managed_note()}
+		{:else}
+			{m.agent_hist_acp_note()}
+		{/if}
 	</p>
 </div>

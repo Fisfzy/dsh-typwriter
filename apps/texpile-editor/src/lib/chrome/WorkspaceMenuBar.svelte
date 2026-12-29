@@ -314,8 +314,8 @@
 		{#if onToggleSidebar}
 			<button
 				class="rounded-base hover:preset-tonal shrink-0 px-2 py-1"
-				use:tip={sidebarOpen ? '收起侧边栏 (Ctrl+B)' : '展开侧边栏 (Ctrl+B)'}
-				aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+				use:tip={sidebarOpen ? m.sidebar_hide_tip({ shortcut: 'Ctrl+B' }) : m.sidebar_show_tip({ shortcut: 'Ctrl+B' })}
+				aria-label={sidebarOpen ? m.palette_hide_sidebar() : m.palette_show_sidebar()}
 				aria-pressed={sidebarOpen}
 				onclick={onToggleSidebar}
 			>
@@ -329,8 +329,8 @@
 		<!-- 独立的设置栏入口：菜单整体右移给标题栏控件让位 -->
 		<button
 			class="rounded-base hover:preset-tonal shrink-0 px-2 py-1 text-xs"
-			title="偏好设置"
-			onclick={() => (preferencesOpen.current = true)}>偏好设置</button
+			title={m.menubar_preferences()}
+			onclick={() => (preferencesOpen.current = true)}>{m.menubar_preferences()}</button
 		>
 		<span class="border-surface-300-700 mx-1 h-4 w-px shrink-0 self-center border-l"></span>
 		{@render topMenus(false)}
