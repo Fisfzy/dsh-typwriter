@@ -153,7 +153,9 @@ export default {
       watcher,
       getExtraDirs: getToolDirs,
       // 下载安装器的进度/结果走同一条 SSE（面板用 window.texpileTypst.onTinymist* 订阅）
-      emit
+      emit,
+      // 学术查询的 User-Agent（Typwriter/<version>）
+      version: PLUGIN_VERSION
     });
     mcpServer = new TypwriterMcpServer({
       store,

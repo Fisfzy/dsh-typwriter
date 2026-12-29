@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
@@ -24,6 +24,9 @@ async function touchExecutable(dir, name) {
 	await mkdir(dir, { recursive: true });
 	const file = join(dir, executableName(name));
 	await writeFile(file, 'test');
+	// programs.js 的 isProgram 在非 Windows 上要 X_OK（accessSync(path, constants.X_OK)）；
+	// writeFile 落盘的是 0o666，没有 x 位的话 findExecutable 会把这些假工具当成不存在
+	if (process.platform !== 'win32') await chmod(file, 0o755);
 	return file;
 }
 

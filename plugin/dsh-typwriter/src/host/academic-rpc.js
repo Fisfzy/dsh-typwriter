@@ -7,12 +7,13 @@
 // invoke() 再拆包、把错误重新抛出。所以这里与 rpc.js 的风格一致：成功返回裸值，失败抛 Error。
 // Zotero / DOI / 画廊索引三路例外——它们的结果本身就是 { ok, ... }，对话框按 reason 定文案。
 //
-// Wave 2 接线（协调者做，这里不碰 rpc.js / shim.js）：
-//   const academic = createAcademicHandlers({ dataDir, allowedRoots, logger, version: PLUGIN_VERSION });
-//   handlers = { ...handlers, ...academic };           // 优先于 rpc.js 里的 SILENT 桩
-//   Object.assign(window, buildAcademicBridges(invoke)); // 替换 shim.js 里的三个 undefined
-//   并把 templates:universeUnpack / zotero:export / doi:* 加进 shim 的 PATIENT（它们是下载与联网查询，
-//   默认 15s 超时会把一次正常的下载掐断）。
+// Wave 2 接线（已接）：
+//   rpc.js 的 createDispatch：const academic = createAcademicHandlers({ dataDir, allowedRoots, logger, version,
+//   getTypstVersion }); Object.assign(handlers, academic)——优先于 rpc.js 里的 SILENT 桩，SILENT 里的三条已删。
+//   浏览器 shim（src/browser/shim.js）是原样下发的经典脚本，不能 import 这里的 buildAcademicBridges，所以
+//   window.texpileZotero / texpileDoi / texpileTemplates 在那边按 ACADEMIC_SHIM_METHODS 手写了一份；
+//   academic.test.js 会逐通道核对两边一致。PATIENT 里加了 templates:universeUnpack / zotero:export / doi:*
+//   （它们是下载与联网查询，默认 15s 超时会把一次正常的下载掐断）。
 import { join } from 'node:path';
 import * as doi from './doi.js';
 import * as templates from './templates.js';
@@ -42,7 +43,8 @@ export function base64ToBytes(b64) {
  *
  * @param {object} o
  * @param {string} o.dataDir       插件数据目录（$DSH_HOME/typwriter）；模板存在 <dataDir>/templates
- * @param {string[] | (() => string[])} o.allowedRoots 工作区围栏：survey/save/apply/adopt 的 root 必须落在其中
+ * @param {string[] | (() => string[] | Promise<string[]>)} o.allowedRoots 工作区围栏：survey/save/apply/adopt 的 root
+ *                                 必须落在其中。可以是异步的（rpc.js 传的就是 Git 围栏那个 async 帮助函数，每次调用现取）
  * @param {{ write?(line: string): void }} [o.logger]
  * @param {typeof fetch} [o.fetch]  默认 globalThis.fetch；测试注入
  * @param {object} [o.endpoints]   覆写各服务基址（zotero / doiResolver / crossref / datacite / openLibrary /
@@ -68,8 +70,8 @@ export function createAcademicHandlers({
       /* 日志写不进去不影响功能 */
     }
   };
-  const roots = () => {
-    const r = typeof allowedRoots === 'function' ? allowedRoots() : allowedRoots;
+  const roots = async () => {
+    const r = typeof allowedRoots === 'function' ? await allowedRoots() : allowedRoots;
     return Array.isArray(r) ? r : [];
   };
   const zoteroOpts = { fetch, baseUrl: endpoints.zotero };
@@ -88,7 +90,7 @@ export function createAcademicHandlers({
   const confinedRoot = async (root) => {
     if (typeof root !== 'string' || !root.trim()) throw new Error('Missing folder');
     try {
-      return await templates.confineToRoots(root, roots());
+      return await templates.confineToRoots(root, await roots());
     } catch (e) {
       log(`[templates] refused root ${root}: ${e?.message || e}`);
       throw e;

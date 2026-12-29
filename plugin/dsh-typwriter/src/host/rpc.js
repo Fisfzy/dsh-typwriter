@@ -20,6 +20,7 @@ import { findExecutable, findTinymist, userToolDirs } from './programs.js';
 import { SETTING_KEYS, TypstBackendController } from './backend.js';
 import { GIT_CHANNELS, createGitEngine } from './git.js';
 import { LocalHistory, historyPath, historyText } from './localHistory.js';
+import { createAcademicHandlers } from './academic-rpc.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -42,9 +43,11 @@ export function createDispatch({
 	watcher,
 	emit,
 	getExtraDirs,
-	// 可选：Git 围栏的允许根（不给则只认当前打开的论文目录）；本地历史的数据目录（不给则用 store 的）
-	getAllowedRoots,
-	historyDir
+  // 可选：Git 围栏的允许根（不给则只认当前打开的论文目录）；本地历史的数据目录（不给则用 store 的）；
+  // 插件版本（进学术查询的 User-Agent：Typwriter/<version>，不给则是 Typwriter/0）
+  getAllowedRoots,
+  historyDir,
+  version
 }) {
   const toolDirs = typeof getExtraDirs === 'function' ? getExtraDirs : () => userToolDirs(store?.state?.settings);
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
@@ -442,6 +445,21 @@ export function createDispatch({
   const pruneDaily = setInterval(pruneHistory, 24 * 60 * 60_000);
   pruneDaily.unref?.();
 
+  // ---- 学术写作：Zotero（Better BibTeX）、DOI / ISBN / PMID 查询、模板（用户存档 + Typst Universe 画廊）----
+  // 模板存在插件自己的数据目录（store.root，与本地历史同一个家；没有 store 时退回 $DSH_HOME/typwriter）。
+  // root 的围栏与 Git 共用上面那份允许根：每次调用现取，用户换了论文目录后新目录立刻放行、旧目录立刻收回。
+  // 画廊按本机 tinymist 的 Typst 版本过滤需要更新编译器的模板（探测结果与 typst:resolve 共用缓存；
+  // 没装 tinymist 或探测不到时不过滤）。
+  const academic = createAcademicHandlers({
+    dataDir: store?.root || join(dshHome(), 'typwriter'),
+    allowedRoots: gitAllowedRoots,
+    logger,
+    version,
+    getTypstVersion: async () =>
+      (await tinymistInfo(findTinymist(binDir, false, toolDirs()), tinymistProbes))?.typstVersion ?? null
+  });
+  Object.assign(handlers, academic);
+
   // 无害桩：只要返回 ok / null，渲染端就会静默跳过
   const SILENT = new Set([
 		'window:appearance',
@@ -465,10 +483,7 @@ export function createDispatch({
 		'mcp:status',
 		'mcp:setEnabled',
 		'mcp:publishState',
-		'acp:detect',
-		'zotero:probe',
-		'doi:search',
-		'templates:universeIndex'
+		'acp:detect'
   ]);
 
   async function call(fn, args) {

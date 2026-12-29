@@ -70,12 +70,13 @@
   }
 
   // 超时按通道分类，不再一刀切：
-	//  - PATIENT：等再久也算正常（模型回话、下载、编译、用户还开着的对话框、连远端的 git），不设超时；
+	//  - PATIENT：等再久也算正常（模型回话、下载、编译、用户还开着的对话框、连远端的 git、Zotero 导出、
+	//    DOI / ISBN / PMID 的联网查询、下载 Typst Universe 模板），不设超时；
 	//  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
 	//  其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
 	//    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
 	var PATIENT =
-		/^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check|git:(fetch|fetchQuiet|sync|publish|push|combine|clone)|git:(finishCombine|cancelCombine|keepSide|commit|restore|switch|stage|unstage|discard|init|trustRepo|setIdentity|addRemote)$)/;
+		/^(acp:|agent:|dialog:|wordExport:|zotero:export|doi:|templates:universeUnpack|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check|git:(fetch|fetchQuiet|sync|publish|push|combine|clone)|git:(finishCombine|cancelCombine|keepSide|commit|restore|switch|stage|unstage|discard|init|trustRepo|setIdentity|addRemote)$)/;
 	var IDEMPOTENT =
 		/^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|showAt|fileAt|log|fileLog|changesIn|changesSince|branches|remotes|identity|restoreInTheWay|recheck)|history:(list|read|usage|all)|debug:log)/;
   function invoke(fn) {
@@ -1079,9 +1080,99 @@
       return function () {};
     }
   };
-  window.texpileZotero = undefined;
-  window.texpileDoi = undefined;
-  window.texpileTemplates = undefined;
+  // ================= 学术写作：Zotero / DOI / 模板 =================
+  // 等价于 Texpile electron/src/preload.ts 的 texpileZotero / texpileDoi / texpileTemplates：方法名、
+  // 通道名、参数顺序与 src/host/academic-rpc.js 的 ACADEMIC_SHIM_METHODS 一一对应（宿主两种参数写法都收）。
+  // 这份 shim 是原样下发的经典脚本，import 不了那边的 buildAcademicBridges，所以表在这里手写一份；
+  // academic.test.js 会拿 ACADEMIC_SHIM_METHODS 逐通道核对，防止两边漂移。
+  // 宿主与页面之间是 JSON：缩略图字节以 base64 过河，这里还原成 Uint8Array（编辑器直接 new Blob([bytes])）。
+  function base64ToBytes(b64) {
+    var bin = atob(String(b64 || ''));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  window.texpileZotero = {
+    // Zotero 开着吗、装了 Better BibTeX 吗 -> { ok, running, bbt }
+    probe: function () {
+      return invoke('zotero:probe');
+    },
+    // 文献库里匹配的条目与 citekey -> { ok, items }；喂给插入引用的选择框
+    search: function (query) {
+      return invoke('zotero:search', query);
+    },
+    // 选中的条目按 BBT 翻译器导出成 bib 文本 -> { ok, bib }
+    exportBib: function (keys, translator) {
+      return invoke('zotero:export', keys, translator);
+    }
+  };
+  window.texpileDoi = {
+    // doi.org 登记的 BibTeX -> { ok, bibtex } | { ok: false, reason }
+    lookup: function (doi) {
+      return invoke('doi:lookup', doi);
+    },
+    // Crossref / Datacite 按标题找到的论文 -> { ok, hits }
+    search: function (query) {
+      return invoke('doi:search', query);
+    },
+    // Open Library 按 ISBN -> { ok, bibtex }
+    isbn: function (isbn) {
+      return invoke('doi:isbn', isbn);
+    },
+    // PubMed 记录的 DOI（没有的话给条目）-> { ok, doi } | { ok, bibtex }
+    pmid: function (pmid) {
+      return invoke('doi:pmid', pmid);
+    }
+  };
+  window.texpileTemplates = {
+    // ---- 用户存下来的模板（宿主放在插件的数据目录）----
+    list: function () {
+      return invoke('templates:list');
+    },
+    // 工程里的文件与大小 -> { files, truncated, limit }
+    survey: function (root) {
+      return invoke('templates:survey', root);
+    },
+    // 存下工程里的文件 -> UserTemplate
+    save: function (req) {
+      return invoke('templates:save', req);
+    },
+    update: function (id, name, description) {
+      return invoke('templates:update', id, name, description);
+    },
+    remove: function (id) {
+      return invoke('templates:delete', id);
+    },
+    // 把模板拷进 root（已有文件不动）-> 主文件的绝对路径
+    apply: function (id, root) {
+      return invoke('templates:apply', id, root);
+    },
+    // 暂存目录：先解包到这里，再 adopt 进工程
+    stage: function () {
+      return invoke('templates:stage');
+    },
+    adopt: function (dir, root) {
+      return invoke('templates:adopt', dir, root);
+    },
+    discard: function (dir) {
+      return invoke('templates:discard', dir);
+    },
+    // ---- Typst Universe 画廊（只在画廊打开时联网）----
+    universeIndex: function () {
+      return invoke('templates:universeIndex');
+    },
+    // 缩略图 -> { ok, bytes: Uint8Array, type } | { ok: false }
+    universeThumbnail: function (name, version) {
+      return invoke('templates:universeThumbnail', name, version).then(function (got) {
+        var b64 = got && got.ok ? got.bytes && got.bytes.base64 : null;
+        return typeof b64 === 'string' ? { ok: true, bytes: base64ToBytes(b64), type: got.type } : { ok: false };
+      });
+    },
+    // 下载 Universe 模板并解进暂存目录 -> { entryPath }
+    universeUnpack: function (name, version, dir) {
+      return invoke('templates:universeUnpack', name, version, dir);
+    }
+  };
 
   // ================= window.texpileAcp：底部 Agent 面板（这里接的是 DSH） =================
   window.texpileAcp = {

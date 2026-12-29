@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { lookupDoi, lookupIsbn, lookupPmid, searchWorks } from '../src/host/doi.js';
 import {
 	ACADEMIC_CHANNELS,
@@ -17,6 +18,7 @@ import {
 	buildAcademicBridges,
 	createAcademicHandlers
 } from '../src/host/academic-rpc.js';
+import { createDispatch } from '../src/host/rpc.js';
 import {
 	applyUserTemplate,
 	adoptStagedDir,
@@ -1386,6 +1388,22 @@ describe('academic RPC handlers', () => {
 		assert.deepEqual((await h['templates:survey'](join(viaLink, 'not', 'yet'))).files, []);
 	});
 
+	it('allowedRoots may resolve asynchronously, which is how rpc.js hands over the Git fence', async (t) => {
+		const dataDir = await tempDir(t, 'typwriter-data-');
+		const root = await tempDir(t, 'typwriter-project-');
+		const outside = await tempDir(t, 'typwriter-outside-');
+		await writeFile(join(root, 'main.typ'), 'main');
+		let allowed = [root];
+		const h = createAcademicHandlers({ dataDir, allowedRoots: async () => allowed });
+		assert.deepEqual((await h['templates:survey'](root)).files.map((f) => f.path), ['main.typ']);
+		// 每次调用现取：围栏跟着换，不用重建处理器
+		allowed = [];
+		await assert.rejects(h['templates:survey'](root), { message: OUTSIDE });
+		allowed = [outside];
+		await assert.rejects(h['templates:survey'](root), { message: OUTSIDE });
+		assert.deepEqual((await h['templates:survey'](outside)).files, []);
+	});
+
 	it('staging handlers only accept our own staging folders', async (t) => {
 		const dataDir = await tempDir(t, 'typwriter-data-');
 		const elsewhere = await tempDir(t, 'typwriter-elsewhere-');
@@ -1483,5 +1501,181 @@ describe('academic RPC handlers', () => {
 	it('a logger that throws does not break a handler', async () => {
 		const h = createAcademicHandlers({ dataDir: '/tmp/x', allowedRoots: [], logger: { write() { throw new Error('disk full'); } } });
 		await assert.rejects(h['templates:survey']('/tmp'), { message: OUTSIDE });
+	});
+});
+
+// ---- the real wiring: rpc.js's createDispatch + src/browser/shim.js ------------------------------
+
+describe('academic channels through createDispatch', () => {
+	it('exposes every academic channel ahead of SILENT, keeps templates under the store root, and fences root like Git', async (t) => {
+		const dataDir = await tempDir(t, 'typwriter-data-');
+		const root = await tempDir(t, 'typwriter-project-');
+		const outside = await tempDir(t, 'typwriter-outside-');
+		await writeFile(join(root, 'main.typ'), 'main');
+		const store = {
+			root: dataDir,
+			state: null,
+			async getActiveRoot() {
+				return root;
+			},
+			async getSettings() {
+				return {};
+			}
+		};
+		const dispatch = createDispatch({ store });
+		t.after(() => dispatch.dispose());
+		const call = (fn, ...args) => dispatch.call(fn, args);
+
+		for (const channel of ACADEMIC_CHANNELS) {
+			assert.equal(typeof dispatch.handlers[channel], 'function', channel);
+			assert.equal(dispatch.SILENT.has(channel), false, channel);
+		}
+		// stage() 落在 <store.root>/templates/.staging 下：模板的数据目录就是 store 的
+		const staged = await call('templates:stage');
+		assert.equal(staged.startsWith(join(dataDir, 'templates', '.staging') + '/'), true, staged);
+
+		// 真处理器在答话，不是 SILENT 的 null
+		assert.deepEqual(await call('templates:list'), []);
+		const saved = await call('templates:save', { root, files: ['main.typ'], name: 'Mine', description: '', lang: 'typst', mainFile: 'main.typ' });
+		assert.equal(saved.id, 'mine');
+		assert.equal(await exists(join(dataDir, 'templates', 'mine', 'template.json')), true);
+		assert.deepEqual((await call('templates:list')).map((x) => x.name), ['Mine']);
+		// 围栏就是 Git 那份允许根（异步取）：当前打开的目录在内，其它都在外
+		assert.deepEqual((await call('templates:survey', root)).files.map((f) => f.path), ['main.typ']);
+		await assert.rejects(call('templates:survey', outside), { message: OUTSIDE });
+		await assert.rejects(call('templates:save', { root: outside, files: ['secret.typ'], name: 'S', lang: 'typst', mainFile: 'secret.typ' }), { message: OUTSIDE });
+		assert.equal(await exists(join(dataDir, 'templates', 's')), false);
+	});
+
+	it('without a store the templates live under $DSH_HOME/typwriter and nothing is in the fence', async (t) => {
+		const home = await tempDir(t, 'typwriter-home-');
+		const prev = process.env.DSH_HOME;
+		process.env.DSH_HOME = home;
+		t.after(() => {
+			if (prev === undefined) delete process.env.DSH_HOME;
+			else process.env.DSH_HOME = prev;
+		});
+		const dispatch = createDispatch({});
+		t.after(() => dispatch.dispose());
+		const staged = await dispatch.call('templates:stage', []);
+		assert.equal(staged.startsWith(join(home, 'typwriter', 'templates', '.staging') + '/'), true, staged);
+		await assert.rejects(dispatch.call('templates:survey', [home]), { message: OUTSIDE });
+	});
+});
+
+describe('browser shim bridges (src/browser/shim.js)', () => {
+	/** something made in another realm as a plain object: strict deepEqual compares prototypes */
+	const plain = (value) => JSON.parse(JSON.stringify(value));
+
+	/** shim.js loaded the way the host serves it: a classic script in a bare browser. fetch is recorded;
+	 *  `reply` decides every /typwriter/api/rpc answer ({ ok, value } / { ok, error }). */
+	async function loadShim() {
+		const calls = [];
+		let reply = () => ({ ok: true, value: null });
+		const window = { addEventListener() {} };
+		const sandbox = {
+			window,
+			document: {
+				body: null,
+				documentElement: { lang: 'en' },
+				getElementById: () => null,
+				addEventListener() {},
+				createElement: () => ({ style: {}, setAttribute() {}, appendChild() {}, remove() {} }),
+				createTextNode: (text) => String(text)
+			},
+			console: { log() {}, error() {}, warn() {} },
+			location: { origin: 'http://127.0.0.1:1' },
+			fetch: (url, init) => {
+				calls.push({ url, init });
+				return Promise.resolve({ json: () => reply(url, init) });
+			},
+			AbortController,
+			setTimeout,
+			clearTimeout,
+			setInterval,
+			clearInterval,
+			atob,
+			URL,
+			Uint8Array,
+			Error
+		};
+		runInNewContext(await readFile(new URL('../src/browser/shim.js', import.meta.url), 'utf8'), sandbox, { filename: 'shim.js' });
+		return {
+			window,
+			calls,
+			replyWith: (fn) => (reply = fn),
+			/** the one RPC the last bridge call made */
+			lastRpc: () => {
+				assert.equal(calls.length, 1, 'exactly one request');
+				assert.equal(calls[0].url, '/typwriter/api/rpc');
+				return JSON.parse(calls[0].init.body);
+			}
+		};
+	}
+
+	const bridgesOf = (window) => ({ texpileZotero: window.texpileZotero, texpileDoi: window.texpileDoi, texpileTemplates: window.texpileTemplates });
+
+	it('window.texpileZotero / texpileDoi / texpileTemplates carry exactly the editor\u2019s bridge methods', async () => {
+		const shim = await loadShim();
+		const bridges = bridgesOf(shim.window);
+		for (const [name, bridge] of Object.entries(bridges)) {
+			assert.equal(typeof bridge, 'object', `${name} is still a placeholder`);
+			const expected = ACADEMIC_SHIM_METHODS.filter((m) => m.bridge === name).map((m) => m.method).sort();
+			assert.deepEqual(Object.keys(bridge).sort(), expected, name);
+			for (const method of expected) assert.equal(typeof bridge[method], 'function', `${name}.${method}`);
+		}
+	});
+
+	it('every bridge method reaches its channel through /typwriter/api/rpc with the positional args', async () => {
+		const shim = await loadShim();
+		const bridges = bridgesOf(shim.window);
+		const values = { query: 'q', keys: ['k'], translator: 'Better BibTeX', doi: '10.1/x', isbn: '9780123456789', pmid: '123', req: { root: '/r', name: 'n' }, id: 'id', name: 'demo', description: 'd', root: '/r', dir: '/staging/x', version: '0.1.0' };
+		for (const m of ACADEMIC_SHIM_METHODS) {
+			shim.calls.length = 0;
+			await bridges[m.bridge][m.method](...m.args.map((a) => values[a]));
+			const body = shim.lastRpc();
+			assert.equal(body.fn, m.channel, m.method);
+			assert.deepEqual(body.args, m.args.map((a) => values[a]), m.method);
+		}
+		// the value comes back unwrapped; the host\u2019s bare error text becomes the rejection
+		shim.calls.length = 0;
+		shim.replyWith(() => ({ ok: true, value: [{ id: 'mine' }] }));
+		assert.deepEqual(plain(await shim.window.texpileTemplates.list()), [{ id: 'mine' }]);
+		shim.calls.length = 0;
+		shim.replyWith(() => ({ ok: false, error: 'A template needs a name.' }));
+		await assert.rejects(shim.window.texpileTemplates.save({}), /A template needs a name\.$/);
+	});
+
+	it('the thumbnail bridge turns the host\u2019s base64 back into a Uint8Array the editor can Blob', async () => {
+		const shim = await loadShim();
+		const bytes = Uint8Array.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
+		shim.replyWith(() => ({ ok: true, value: { ok: true, bytes: { base64: Buffer.from(bytes).toString('base64') }, type: 'image/webp' } }));
+		const got = await shim.window.texpileTemplates.universeThumbnail('demo', '0.1.0');
+		assert.ok(got.bytes instanceof Uint8Array);
+		assert.deepEqual(plain({ ...got, bytes: [...got.bytes] }), { ok: true, bytes: [...bytes], type: 'image/webp' });
+		shim.calls.length = 0;
+		shim.replyWith(() => ({ ok: true, value: { ok: false } }));
+		assert.deepEqual(plain(await shim.window.texpileTemplates.universeThumbnail('demo', '0.1.0')), { ok: false });
+		shim.calls.length = 0;
+		shim.replyWith(() => ({ ok: true, value: { ok: true, bytes: {} } }));
+		assert.deepEqual(plain(await shim.window.texpileTemplates.universeThumbnail('demo', '0.1.0')), { ok: false });
+	});
+
+	it('downloads, exports and online lookups are PATIENT (no 15s abort); the file channels keep their timeout', async () => {
+		const shim = await loadShim();
+		const bridges = bridgesOf(shim.window);
+		const patient = /^(zotero:export$|doi:|templates:universeUnpack$)/;
+		const signals = {};
+		for (const m of ACADEMIC_SHIM_METHODS) {
+			shim.calls.length = 0;
+			await bridges[m.bridge][m.method]();
+			assert.equal(shim.lastRpc().fn, m.channel);
+			signals[m.channel] = shim.calls[0].init.signal;
+		}
+		for (const channel of ACADEMIC_CHANNELS) {
+			const waits = patient.test(channel);
+			assert.equal(signals[channel] === undefined, waits, `${channel} ${waits ? 'must not' : 'should'} carry an abort signal`);
+			if (!waits) assert.ok(signals[channel] instanceof AbortSignal, channel);
+		}
 	});
 });
