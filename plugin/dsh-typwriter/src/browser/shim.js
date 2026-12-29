@@ -70,14 +70,14 @@
   }
 
   // 超时按通道分类，不再一刀切：
-  //  - PATIENT：等再久也算正常（模型回话、下载、编译、用户还开着的对话框），不设超时；
-  //  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
-  //  - 其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
-  //    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
+	//  - PATIENT：等再久也算正常（模型回话、下载、编译、用户还开着的对话框、连远端的 git），不设超时；
+	//  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
+	//  其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
+	//    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
 	var PATIENT =
-		/^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check)/;
+		/^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check|git:(fetch|fetchQuiet|sync|publish|push|combine|clone)|git:(finishCombine|cancelCombine|keepSide|commit|restore|switch|stage|unstage|discard|init|trustRepo|setIdentity|addRemote)$)/;
 	var IDEMPOTENT =
-		/^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|identity)|debug:log)/;
+		/^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|showAt|fileAt|log|fileLog|changesIn|changesSince|branches|remotes|identity|restoreInTheWay|recheck)|history:(list|read|usage|all)|debug:log)/;
   function invoke(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     var patient = PATIENT.test(fn);
@@ -758,6 +758,149 @@
         ok: false,
         error: 'Typst 没有 SyncTeX 数据；请用右侧「预览」面板点击跳转（tinymist 提供）。'
       });
+    },
+
+    // ---- Git：源代码管理面板、文件树徽标与历史 ----
+    // 参数顺序与 Texpile electron/preload.ts 完全一致（应用包按它编译）；宿主是 src/host/git.js 的沙箱引擎：
+    // 根目录与每个文件路径都限制在已打开的工作区内（越界即 EACCES），分支名 / 版本号 / 远端名先校验再进 argv。
+    gitStatus: function (root) {
+      return invoke('git:status', root);
+    },
+    gitShow: function (path) {
+      return invoke('git:show', path);
+    },
+    gitShowAt: function (path, ref) {
+      return invoke('git:showAt', path, ref);
+    },
+    gitFileAt: function (root, path, ref) {
+      return invoke('git:fileAt', root, path, ref);
+    },
+    gitLog: function (root, limit) {
+      return invoke('git:log', root, limit == null ? null : limit);
+    },
+    // 一个文件的版本，跨过重命名 -> { ok, entries }；时间线一页一页地问
+    gitFileLog: function (root, path, limit) {
+      return invoke('git:fileLog', root, path, limit == null ? null : limit);
+    },
+    gitChangesIn: function (root, hash) {
+      return invoke('git:changesIn', root, hash);
+    },
+    gitChangesSince: function (root, hash) {
+      return invoke('git:changesSince', root, hash);
+    },
+    gitInit: function (dir) {
+      return invoke('git:init', dir);
+    },
+    gitStage: function (root, paths) {
+      return invoke('git:stage', root, Array.isArray(paths) ? paths : []);
+    },
+    gitUnstage: function (root, paths) {
+      return invoke('git:unstage', root, Array.isArray(paths) ? paths : []);
+    },
+    gitDiscard: function (root, paths) {
+      return invoke('git:discard', root, Array.isArray(paths) ? paths : []);
+    },
+    gitCommit: function (root, message) {
+      return invoke('git:commit', root, message);
+    },
+    gitRestore: function (root, hash, message) {
+      return invoke('git:restore', root, hash, message);
+    },
+    gitRestoreInTheWay: function (root, hash) {
+      return invoke('git:restoreInTheWay', root, hash);
+    },
+    gitIdentity: function (root) {
+      return invoke('git:identity', root);
+    },
+    gitSetIdentity: function (root, name, email) {
+      return invoke('git:setIdentity', root, name, email);
+    },
+    gitBranches: function (root) {
+      return invoke('git:branches', root);
+    },
+    gitSwitch: function (root, name) {
+      return invoke('git:switch', root, name);
+    },
+    gitRemotes: function (root) {
+      return invoke('git:remotes', root);
+    },
+    gitAddRemote: function (root, name, url) {
+      return invoke('git:addRemote', root, name, url);
+    },
+    // 把这个分支推到它已跟踪的上游 -> { ok, failure?, remote? }。只 push，不 fetch / merge
+    gitPush: function (root) {
+      return invoke('git:push', root);
+    },
+    gitPublish: function (root, remote) {
+      return invoke('git:publish', root, remote);
+    },
+    gitFetch: function (root) {
+      return invoke('git:fetch', root);
+    },
+    gitFetchQuiet: function (root) {
+      return invoke('git:fetchQuiet', root);
+    },
+    gitSync: function (root, message) {
+      return invoke('git:sync', root, message == null ? '' : message);
+    },
+    gitTrustRepo: function (root) {
+      return invoke('git:trustRepo', root);
+    },
+    gitCombine: function (root, message) {
+      return invoke('git:combine', root, message == null ? '' : message);
+    },
+    gitFinishCombine: function (root) {
+      return invoke('git:finishCombine', root);
+    },
+    gitCancelCombine: function (root) {
+      return invoke('git:cancelCombine', root);
+    },
+    gitKeepSide: function (root, path, side) {
+      return invoke('git:keepSide', root, path, side);
+    },
+    gitRecheck: function () {
+      return invoke('git:recheck');
+    },
+    // 克隆到 <parent>/<name> -> { ok, path?, failure? }；进度由 onGitCloneProgress 送来。
+    // shallow：只要最新版本（模板的历史反正会留下）
+    gitClone: function (url, parent, name, opts) {
+      return invoke('git:clone', url, parent, name, opts);
+    },
+    // 停下这个克隆；git 会删掉它已下载的东西
+    gitCancelClone: function () {
+      return invoke('git:cancelClone');
+    },
+    onGitCloneProgress: function (cb) {
+      return on('git:cloneProgress', cb);
+    },
+
+    // ---- 本地历史（LocalHistory）：每次保存一份副本，放在插件的数据目录里 -> 条目或 null ----
+    localHistoryAdd: function (path, content, source) {
+      return invoke('history:add', path, content, source);
+    },
+    localHistoryList: function (path) {
+      return invoke('history:list', path);
+    },
+    localHistoryRead: function (path, id) {
+      return invoke('history:read', path, id);
+    },
+    localHistoryRemove: function (path, id) {
+      return invoke('history:remove', path, id);
+    },
+    localHistoryRename: function (path, id, label) {
+      return invoke('history:rename', path, id, label);
+    },
+    localHistoryRemoveAll: function () {
+      return invoke('history:removeAll');
+    },
+    localHistoryMove: function (from, to) {
+      return invoke('history:move', from, to);
+    },
+    localHistoryUsage: function () {
+      return invoke('history:usage');
+    },
+    localHistoryAll: function (root) {
+      return invoke('history:all', root);
     }
   };
 

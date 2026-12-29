@@ -18,6 +18,8 @@ import { dshHome } from './state.js';
 import { preparedPreviewHtml } from './previewPage.js';
 import { findExecutable, findTinymist, userToolDirs } from './programs.js';
 import { SETTING_KEYS, TypstBackendController } from './backend.js';
+import { GIT_CHANNELS, createGitEngine } from './git.js';
+import { LocalHistory, historyPath, historyText } from './localHistory.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -39,7 +41,10 @@ export function createDispatch({
 	logger,
 	watcher,
 	emit,
-	getExtraDirs
+	getExtraDirs,
+	// 可选：Git 围栏的允许根（不给则只认当前打开的论文目录）；本地历史的数据目录（不给则用 store 的）
+	getAllowedRoots,
+	historyDir
 }) {
   const toolDirs = typeof getExtraDirs === 'function' ? getExtraDirs : () => userToolDirs(store?.state?.settings);
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
@@ -384,14 +389,58 @@ export function createDispatch({
     'agent:run': (body) => textProposals.run(body || {}),
     'agent:cancel': (id) => textProposals.cancel(id),
 
-    // ---- Git：明确不支持，让面板降级而不是报错 ----
-    'git:status': () => ({ ok: false, reason: 'not-a-repo' }),
-    'git:show': () => ({ ok: false, error: 'unsupported' }),
-    'git:identity': () => ({ ok: true, name: null, email: null }),
-
     // ---- 更新：不支持 ----
     'update:check': () => ({ status: 'unsupported' })
   };
+
+  // ---- Git：沙箱引擎替换掉上游的桩 ----
+  // 每个根目录与文件参数都在引擎里限制到允许根内（越界即 EACCES，与 fs:* 一致）；分支名 / 版本号 /
+  // 远端名先校验再进 argv。允许根 = 调用方给的（index.js 的 claimedRoots）+ 当前打开的论文目录。
+  const gitAllowedRoots = async () => {
+    const roots = typeof getAllowedRoots === 'function' ? await getAllowedRoots() : [];
+    const active = store ? await store.getActiveRoot() : null;
+    return [...new Set([...(Array.isArray(roots) ? roots : []), ...(active ? [active] : [])])];
+  };
+  const git = createGitEngine({ allowedRoots: gitAllowedRoots });
+  for (const [channel, method] of Object.entries(GIT_CHANNELS)) {
+    handlers[channel] = (...args) => git[method](...args);
+  }
+  // 克隆是唯一边跑边报进度、且能被停下的 git 调用：进度走同一条 SSE（面板用 onGitCloneProgress 订阅）。
+  // 目标文件夹的父目录与其它根参数一样被围栏：克隆会在磁盘上写一整棵目录树
+  handlers['git:clone'] = (url, parent, name, opts) =>
+    git.gitClone(
+      url,
+      parent,
+      name,
+      opts && typeof opts === 'object' ? opts : {},
+      (p) => emit?.('git:cloneProgress', p)
+    );
+
+  // ---- 本地历史：按 VS Code 的方式放在插件自己的数据目录，不在项目里 ----
+  const historyHome = historyDir || join(store?.root || join(dshHome(), 'typwriter'), 'history');
+  let historyStore = null;
+  const history = () => (historyStore ??= new LocalHistory(historyHome));
+  // 偏好设置里关掉「保留本地历史」后窗口还会问；重命名的条目是在这里写的，不是窗口
+  const historyRecording = async () => (store ? (await store.getSettings()).localHistory : undefined) !== false;
+  handlers['history:add'] = async (p, content, source) =>
+    (await historyRecording()) ? history().add(historyPath(p), historyText(content), source === undefined ? undefined : historyText(source, 200)) : null;
+  handlers['history:list'] = (p) => history().list(historyPath(p));
+  handlers['history:read'] = (p, id) => history().read(historyPath(p), historyText(id, 64));
+  handlers['history:remove'] = (p, id) => history().remove(historyPath(p), historyText(id, 64));
+  handlers['history:rename'] = (p, id, label) => history().rename(historyPath(p), historyText(id, 64), historyText(label, 200));
+  handlers['history:removeAll'] = () => history().removeAll();
+  // 项目里有历史的文件，以及每个文件是否还在
+  handlers['history:all'] = async (root) =>
+    (await history().all(historyPath(root))).map((f) => ({ ...f, exists: existsSync(f.resource) }));
+  // 条目无论如何都跟着走：关掉时留下的不能被一次重命名困住
+  handlers['history:move'] = async (from, to) => history().move(historyPath(from), historyPath(to), await historyRecording());
+  handlers['history:usage'] = () => history().usage();
+  // 按时间与总量上限修剪：启动一分钟后一次，而不是每次保存；之后开着的窗口每天一次
+  const pruneHistory = () => void history().prune().catch(() => {});
+  const pruneSoon = setTimeout(pruneHistory, 60_000);
+  pruneSoon.unref?.();
+  const pruneDaily = setInterval(pruneHistory, 24 * 60 * 60_000);
+  pruneDaily.unref?.();
 
   // 无害桩：只要返回 ok / null，渲染端就会静默跳过
   const SILENT = new Set([
@@ -433,7 +482,19 @@ export function createDispatch({
     throw new Error(`typwriter: 未实现的通道 ${fn}`);
   }
 
-  return { call, handlers, SILENT, typstCompiler, dispose: () => backend.dispose() };
+  return {
+    call,
+    handlers,
+    SILENT,
+    typstCompiler,
+    git,
+    dispose: () => {
+      clearTimeout(pruneSoon);
+      clearInterval(pruneDaily);
+      git.gitCancelClone();
+      backend.dispose();
+    }
+  };
 }
 
 /** tinymist --version 只跑一次：结果缓存，`source` 是 Texpile 的 TinymistInfo 契约字段。
