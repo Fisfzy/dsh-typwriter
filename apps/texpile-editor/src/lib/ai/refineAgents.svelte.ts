@@ -34,7 +34,10 @@ export function refineAgentsTicked(): RefineAgent[] {
 /** the ticked ones that can run: a preset not known to be missing, the custom one once it has a command */
 export function refineAgentsOffered(): RefineAgent[] {
 	if (settings.current.aiOff) return [];
-	return refineAgentsTicked().filter((a) => (a === 'custom' ? !!settings.current.aiAgentCommand.trim() : found?.[a] !== false));
+	const dshHost = !!(globalThis as { texpileSession?: unknown }).texpileSession;
+	return refineAgentsTicked().filter((a) =>
+		a === 'custom' ? !!settings.current.aiAgentCommand.trim() : a === 'dsh' ? dshHost && found?.dsh !== false : found?.[a] !== false
+	);
 }
 
 /** the model a preset runs with; '' is its own default */

@@ -1,6 +1,9 @@
 // the buffers' writer by absolute path, for the workspace; a guest has no disk, so it does nothing there
-import type { Eol } from '$lib/workspace/edits/lineEndings';
+import { toLf, type Eol } from '$lib/workspace/edits/lineEndings';
+import { decodeEditableText } from '$lib/files/service/textLimit';
+import { fileService } from '$lib/files/service/fileService';
 import type { TextBuffers } from './textBuffers';
+import { REVIEWED_EDIT_ORIGIN } from './fileUndo';
 
 export type FileWriterDeps = {
 	getLoadedPath(): string | null;
@@ -84,6 +87,87 @@ export class FileWriter {
 	textOf(path: string): string | null {
 		const t = this.target(path);
 		return t ? (t.files.text(t.rel)?.toString() ?? null) : null;
+	}
+
+	/** Accept a reviewed edit as one ordinary undoable buffer edit, never a forced disk write. */
+	replaceIfUnchanged(path: string, expected: string, next: string, stillValid: () => boolean): Promise<boolean> {
+		return this.replaceCore(path, expected, next, stillValid, false);
+	}
+
+	/** Agent 回退专用：磁盘、baseline 与缓冲区都必须仍等于轮末版本，且没有待写或冲突。 */
+	revertIfUnchanged(path: string, expectedAfter: string, before: string, stillValid: () => boolean): Promise<boolean> {
+		return this.replaceCore(path, expectedAfter, before, stillValid, true);
+	}
+
+	private async replaceCore(path: string, expected: string, next: string, stillValid: () => boolean, strict: boolean): Promise<boolean> {
+		const files = this.files;
+		const rel = files ? this.deps.keyOf(path) : null;
+		if (!files || !rel || !stillValid()) return false;
+		if (strict) {
+			await files.whenIdle();
+			if (!stillValid() || this.files !== files || this.deps.keyOf(path) !== rel) return false;
+		}
+		const buffer = files.text(rel) ?? (await files.ensure(rel));
+		if (!buffer) return false;
+		const baseline = files.baselineOf(rel);
+		const raw = await files.fs.readBytes(files.abs(rel)).then(decodeEditableText, () => null);
+		if (
+			raw === null ||
+			toLf(raw) !== baseline ||
+			files.baselineOf(rel) !== baseline ||
+			!stillValid() ||
+			this.files !== files ||
+			this.deps.keyOf(path) !== rel
+		)
+			return false;
+		if (files.text(rel) !== buffer || files.conflictedFiles.includes(rel)) return false;
+		if (strict) {
+			const expectedLf = toLf(expected);
+			if (
+				baseline !== expectedLf ||
+				toLf(raw) !== expectedLf ||
+				buffer.toString() !== expectedLf ||
+				files.hasPending(rel) ||
+				files.isDirty(rel)
+			)
+				return false;
+			const undo = files.undoOf(rel);
+			undo?.stopCapturing();
+			files.fold(rel, toLf(next), expectedLf, REVIEWED_EDIT_ORIGIN);
+			undo?.stopCapturing();
+			return true;
+		}
+		if (buffer.toString() !== expected) return false;
+		const undo = files.undoOf(rel);
+		undo?.stopCapturing();
+		files.fold(rel, next, expected, REVIEWED_EDIT_ORIGIN);
+		undo?.stopCapturing();
+		return true;
+	}
+
+	/** 恢复被删除的文件：路径仍不存在、无待写或冲突缓冲，并用底层 wx 排他创建防止竞态覆盖。 */
+	async restoreDeleted(path: string, before: string, stillValid: () => boolean): Promise<boolean> {
+		const files = this.files;
+		if (!files || !stillValid()) return false;
+		const b = files;
+		const rel = this.deps.keyOf(path);
+		function clean(): boolean {
+			return !rel || (!b.hasPending(rel) && !b.isDirty(rel) && !b.conflictedFiles.includes(rel));
+		}
+		if (!clean()) return false;
+		if (rel) {
+			const held = files.text(rel);
+			if (held && toLf(held.toString()) !== toLf(before)) return false;
+		}
+		const stat = await fileService.stat(path).catch(() => null);
+		if (!stat || stat.exists) return false;
+		if (!clean() || !stillValid() || this.files !== files || this.deps.keyOf(path) !== rel) return false;
+		try {
+			await fileService.create(path, 'file', before);
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	isDirty(path: string): boolean {

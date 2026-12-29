@@ -52,6 +52,7 @@ const DEFAULT_SETTINGS = {
 	refineAgents: null as string[] | null,
 	aiAgentCommand: '', // the command line for the 'custom' agent; the prompt goes on its stdin
 	aiAgentModels: {} as Record<string, string>, // each preset's --model, from the list it gives (agentModels.ts); '' = its own default
+	selectionEditModel: null as { provider: string; model: string } | null, // used only for independent review-before-write selection edits
 	// the agent the panel in the dock talks to over ACP ('' = not chosen yet, a preset, or 'custom'). Here
 	// for the same reason as refineAgents: a project's own config must never pick the program that runs
 	agentPanel: '',

@@ -8,7 +8,7 @@
 	import AgentFilePill from '../AgentFilePill.svelte';
 	import AgentImagePill from '../AgentImagePill.svelte';
 	import { configOptionButton, configOptionMenu } from './configOptionMenu';
-	import { reasoningEffortLabel, reasoningEffortOptions, type CatalogEffort } from './reasoningEffortOptions';
+	import { ModelMenuState } from './modelMenuState.svelte';
 	import { SlashMenu } from './slashMenu.svelte';
 	import AgentCommandMenu from './AgentCommandMenu.svelte';
 	import AgentAddMenu from './AgentAddMenu.svelte';
@@ -20,14 +20,16 @@
 	import { ImageAttachments } from '../../attach/imageAttachments.svelte';
 	import { droppedPaths } from '../../attach/dropPaths';
 	import { consumeAgentPrompt } from '../../pendingPrompt.svelte';
-	import { loadPermission } from '../../permissionState.svelte';
+	import { permissionState, permLabel, permissionOptions, loadPermission, selectPermission } from '../../permissionState.svelte';
 	import PermissionConfirm from './PermissionConfirm.svelte';
 	import PanelExpandToggle from './PanelExpandToggle.svelte';
-	import { PRESET_PROMPTS } from '../../presetPrompts';
+	import { presetPrompts } from '../../presetPrompts';
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { m } from '$lib/paraglide/messages';
+	import { localizeMainError } from '$lib/i18n/mainErrorText';
 	import { agentSession } from '../../agentSession.svelte';
-	import { announceAgentSelected } from '../../orcaAgent';
+	import { inOrca } from '../../orcaAgent';
+	import type { NativeSessionApi } from '../../sessionModel';
 	import type { AgentCommand, Attached, ConfigOption, ContextUsage, PastedImage } from '../../agentPanel.types';
 
 	type Props = {
@@ -42,6 +44,7 @@
 		/** the agent takes images, so a pasted, dropped or picked one goes with the message */
 		takesImages: boolean;
 		usage: ContextUsage | null;
+		loading?: boolean;
 		onSend: (text: string, attached: Attached[], images: PastedImage[]) => void;
 		onStop: () => void;
 		onConfig: (id: string, value: string) => void;
@@ -78,7 +81,7 @@
 	const empty = $derived(!text.trim() && !images.list.length && !extras.length);
 
 	function send(): void {
-		if (props.working || empty) return;
+		if (props.working || props.loading || empty) return;
 		props.onSend(text, allAttached, images.list);
 		text = '';
 		images.clear();
@@ -114,199 +117,41 @@
 		text = slash.completion(command);
 	}
 
-	// ---- 模型 / 思考强度 ----
-	// 两条数据源，按宿主择一：
-	// · DSH 宿主（原生会话）：session/modelCatalog——DSH 本体同一份目录（凭证感知，与本地配置
-	//   一致），切换走 session/selectModel 作用于当前会话，立即生效
-	// · 独立 dev 页（ACP 回落）：agent:modelInfo——快照目录 + 写 settings.json，新对话生效
-	type ModelEntry = { provider: string; id: string; name: string; contextWindow: number | null; efforts: CatalogEffort[] | null };
-	type ModelSel = { provider: string | null; model: string | null; reasoningEffort?: string | null };
-	type NativeSessionApi = {
-		modelCatalog?: () => Promise<{
-			default: ModelSel;
-			groups?: Array<{
-				id: string;
-				name?: string;
-				models?: Array<{ id: string; name?: string; reasoning?: { efforts?: CatalogEffort[] } }>;
-			}>;
-		}>;
-		selectModel?: (
-			sessionId: string,
-			sel: { provider: string; model?: string | null; reasoningEffort?: string }
-		) => Promise<{ selected: ModelSel; switchedAgentOnLiveSession?: boolean; nextSessionId?: string | null }>;
-	};
-	/** agents: each catalog group's display name by its id (provider), which names the agent Orca runs */
-	let modelData = $state<{ models: ModelEntry[]; agents?: Record<string, string>; current: ModelSel; efforts: string[] } | null>(null);
+	// 模型 / 思考强度目录与切换逻辑在 ModelMenuState（按实际运行 agent 判断原生 DSH / DSH ACP fallback / 非 DSH ACP）
 	const nativeSession = $derived((window as unknown as { texpileSession?: NativeSessionApi }).texpileSession);
+	const modelMenu = new ModelMenuState({
+		nativeSession: () => nativeSession,
+		currentChat: () => agentSession.chats.find((chat) => chat.id === agentSession.chat),
+		sessionId: () => agentSession.chat,
+		config: () => props.config,
+		agent: () => agentSession.agent,
+		native: () => agentSession.isNative,
+		// Orca: another agent on a live conversation continues in a new one, which the panel then opens
+		openChat: (id) => agentSession.openChat(id)
+	});
+	$effect(() => {
+		modelMenu.watch();
+	});
+	// Orca's agent-switch pill hands the switch to the panel first; it marks the event handled when it takes it
+	$effect(() => modelMenu.listenExternalSelect());
 
-	$effect(() => {
-		if (nativeSession?.modelCatalog) {
-			void nativeSession
-				.modelCatalog()
-				.then((c) => {
-					const models: ModelEntry[] = [];
-					const agents = Object.fromEntries((c.groups ?? []).map((g) => [g.id, g.name || g.id]));
-					for (const g of c.groups ?? []) {
-						for (const m of g.models ?? []) {
-							models.push({
-								provider: g.id,
-								id: m.id,
-								name: m.name || m.id,
-								contextWindow: null,
-								efforts: m.reasoning?.efforts ? [...m.reasoning.efforts] : null
-							});
-						}
-					}
-					modelData = { models, agents, current: c.default ?? { provider: null, model: null, reasoningEffort: null }, efforts: [] };
-				})
-				.catch(() => {});
-			return;
-		}
-		void (
-			window as unknown as { texpileAgent?: { modelInfo?: () => Promise<{ models: ModelEntry[]; current: ModelSel; efforts: string[] }> } }
-		).texpileAgent
-			?.modelInfo?.()
-			.then(
-				(r) =>
-					(modelData = r && r.models ? r : { models: [], current: { provider: null, model: null, reasoningEffort: null }, efforts: [] })
-			)
-			.catch(() => {});
-	});
-	// Orca 的代理切换胶囊（插件 shim）先把切换交给这里，Svelte 状态、新会话由面板收尾；接住了就标记，shim 不再自己直连
-	$effect(() => {
-		function onExternalSelect(e: Event): void {
-			const provider = (e as CustomEvent<{ provider?: string } | null>).detail?.provider;
-			if (!provider || !modelData) return;
-			(e as Event & { __twHandled?: boolean }).__twHandled = true;
-			void applyModel({ provider });
-		}
-		window.addEventListener('typwriter:external-select-agent', onExternalSelect);
-		return () => window.removeEventListener('typwriter:external-select-agent', onExternalSelect);
-	});
-	/** 选定之后：代理的显示名写进全局（面板标题读它），并广播给 Orca 的 shim */
-	function announceSelected(provider: string | null, detail: unknown): void {
-		announceAgentSelected((provider && modelData?.agents?.[provider]) || provider || 'Orca Agent', detail);
-	}
-	async function applyModel(patch: Partial<ModelSel>): Promise<void> {
-		if (!modelData) return;
-		// 原生：作用于当前会话（agentSession.chat 即 sessionId），立即生效
-		if (nativeSession?.selectModel && agentSession.chat) {
-			const cur = modelData.current;
-			const provider = patch.provider ?? cur.provider;
-			// 换了代理而没选模型：给 null，宿主改用新代理自己的默认模型（它不认识旧代理的模型 id）
-			const model =
-				patch.model === undefined
-					? patch.provider !== undefined && patch.provider !== cur.provider
-						? null
-						: (cur.model ?? undefined)
-					: patch.model;
-			if (!provider) return;
-			try {
-				const r = await nativeSession.selectModel(agentSession.chat, {
-					provider,
-					model,
-					reasoningEffort: patch.reasoningEffort ?? undefined
-				});
-				if (r?.selected) {
-					modelData = { ...modelData, current: r.selected };
-					announceSelected(r.selected.provider, r);
-				}
-				// 已开始的对话上换了代理：宿主另起了一个新会话，面板跟过去
-				if (r?.switchedAgentOnLiveSession && r.nextSessionId) await agentSession.openChat(r.nextSessionId);
-			} catch {
-				/* 会话可能刚切换：保持现状 */
-			}
-			return;
-		}
-		const api = (window as unknown as { texpileAgent?: { setModel?: (s: Partial<ModelSel>) => Promise<{ current: ModelSel }> } })
-			.texpileAgent;
-		if (!api?.setModel) return;
-		try {
-			const r = await api.setModel(patch);
-			if (r?.current) {
-				modelData = { ...modelData, current: r.current };
-				announceSelected(r.current.provider, r);
-			}
-		} catch {
-			/* 落盘失败：保持现状 */
-		}
-	}
-	// 当前模型的可选思考强度：原生目录按模型声明（无则隐藏强度菜单），ACP 回落用全局四档
-	const currentEfforts = $derived.by(() => {
-		const cur = modelData?.current;
-		const m = modelData?.models.find((x) => x.provider === cur?.provider && x.id === cur?.model);
-		return reasoningEffortOptions(m?.efforts ?? modelData?.efforts ?? []);
-	});
+	const switchingLabels = $derived(
+		Object.entries(agentSession.configSwitching).map(([id, value]) => {
+			const option = props.config.find((o) => o.id === id);
+			const choice = option?.choices.find((c) => c.value === value)?.name ?? value;
+			return m.agent_box_switching_to({ name: option?.name ?? id, choice });
+		})
+	);
 
-	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限）----
-	// 状态与读写逻辑在 permissionState.svelte.ts（写 DSH profile patch 的 defaultPreset，
-	// 与 DSH 设置界面同一落点），**新对话生效**；完全权限走确认框。
-	// Orca 里代理的权限归 Orca 管：输入框下不再给权限下拉
+	// ---- 权限预设（仅可查看 / 工作区内修改 / 完全权限，仅 DSH 会话显示；ACP 模式切换走 configOptions）----
+	// Orca 里代理的权限归 Orca 管：输入框下不给权限下拉，也不去读 DSH 的权限
+	const orca = inOrca();
+	const currentPermLabel = $derived(permLabel(permissionState.current.preset));
+	const permGroups = $derived.by(() => [{ label: m.agent_box_permission_label(), options: permissionOptions() }]);
+	const permMenuOn = $derived(!orca && permissionState.current.available && (agentSession.isNative || agentSession.agent === 'dsh'));
+	const permError = $derived(orca ? '' : permissionState.current.error);
 	$effect(() => {
-		loadPermission();
-	});
-	/** 每组直接可见的模型数；更长的一组把余下收进组尾的子菜单（MenuDropdown 的 more） */
-	const GROUP_VISIBLE = 8;
-	const modelGroups = $derived.by(() => {
-		const cur = modelData?.current;
-		const byProvider = new Map<string, ModelEntry[]>();
-		for (const m of modelData?.models ?? []) {
-			if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-			byProvider.get(m.provider)!.push(m);
-		}
-		return [...byProvider.entries()].map(([provider, list]) => {
-			function option(m: ModelEntry) {
-				return {
-					value: `${m.provider}::${m.id}`,
-					label: m.name,
-					checked: cur?.provider === m.provider && cur?.model === m.id
-				};
-			}
-			const visible = list.slice(0, GROUP_VISIBLE).map(option);
-			const rest = list.slice(GROUP_VISIBLE).map(option);
-			return {
-				label: `${provider}${list.length > GROUP_VISIBLE ? `（${list.length}）` : ''}`,
-				options: visible,
-				...(rest.length ? { more: { label: '更多模型', options: rest } } : {})
-			};
-		});
-	});
-	const effortGroups = $derived.by(() => {
-		const cur = modelData?.current.reasoningEffort ?? null;
-		return [
-			{
-				label: '思考强度',
-				options: [
-					{ value: '', label: '默认（跟随模型）', checked: cur === null },
-					...currentEfforts.map((option) => ({ ...option, checked: cur === option.value }))
-				]
-			}
-		];
-	});
-	// 「代理 · 模型」：模型是代理的默认（default）时只写代理名
-	const currentModelLabel = $derived.by(() => {
-		const cur = modelData?.current;
-		if (!cur?.provider) return '模型';
-		const agent = modelData?.agents?.[cur.provider] ?? cur.provider;
-		if (!cur.model || cur.model === 'default') return agent;
-		const name = modelData?.models.find((x) => x.provider === cur.provider && x.id === cur.model)?.name ?? cur.model;
-		return `${agent} · ${name}`;
-	});
-	const currentEffortLabel = $derived.by(() => {
-		const e = modelData?.current.reasoningEffort;
-		return e ? `思考 ${currentEfforts.find((option) => option.value === e)?.label ?? reasoningEffortLabel(e)}` : '思考 默认';
-	});
-	// 已开始的对话一直用启动时的代理、模型与思考强度（Orca 不能给它换）：和上面的选择不同时，在输入框下说一声
-	const chatRunsOn = $derived.by(() => {
-		const chat = agentSession.chats.find((c) => c.id === agentSession.chat);
-		const cur = modelData?.current;
-		if (!chat?.launched || !chat.agent || !cur?.provider) return '';
-		const chatModel = chat.model && chat.model !== 'default' ? chat.model : null;
-		const curModel = cur.model && cur.model !== 'default' ? cur.model : null;
-		if (chat.agent === cur.provider && chatModel === curModel && (chat.reasoningEffort ?? null) === (cur.reasoningEffort ?? null)) return '';
-		const agent = modelData?.agents?.[chat.agent] ?? chat.agent;
-		const name = chatModel ? (modelData?.models.find((x) => x.provider === chat.agent && x.id === chatModel)?.name ?? chatModel) : '默认模型';
-		return `本对话仍用 ${agent} · ${name}${chat.reasoningEffort ? ` · ${chat.reasoningEffort}` : ''}；上面的选择从新对话开始生效`;
+		if (!orca) loadPermission();
 	});
 
 	// while the / menu is open the arrows, Enter, Tab and Escape are its; Enter only completes, a second one sends
@@ -334,9 +179,18 @@
 	}
 </script>
 
-{#snippet settingTrigger(attrs: Parameters<NonNullable<MenuTriggerProps['element']>>[0], label: string, hint: string, name?: string)}
+{#snippet settingTrigger(
+	attrs: Parameters<NonNullable<MenuTriggerProps['element']>>[0],
+	label: string,
+	hint: string,
+	name?: string,
+	busy = false,
+	disabled = false
+)}
 	<button
 		{...attrs}
+		{disabled}
+		aria-busy={busy || undefined}
 		class="text-muted hover:bg-surface-200-800 rounded-base flex h-6 shrink-0 items-center gap-0.5 px-1.5 text-xs whitespace-nowrap transition-colors"
 		aria-label={name}
 		use:tip={hint}
@@ -350,7 +204,7 @@
 	{#if !text.trim() && !slash.open}
 		<!-- 预设快捷指令：空输入才出现，点一下填入，仍可编辑再发送 -->
 		<div class="mb-2 grid grid-cols-2 gap-1.5 @min-[34rem]:grid-cols-4">
-			{#each PRESET_PROMPTS as p (p.label)}
+			{#each presetPrompts() as p (p.id)}
 				<button
 					type="button"
 					class="border-surface-200-800 bg-surface-50-950 hover:border-primary-wash hover:bg-primary-tonal flex min-w-0 items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors"
@@ -398,11 +252,42 @@
 			aria-activedescendant={slash.open && slash.picked ? `${menuId}-${slash.picked.name}` : undefined}
 			bind:value={text}
 			bind:this={input}
+			disabled={props.loading}
 			onkeydown={onKeydown}
 			onpaste={(e) => void onPaste(e)}
 			onfocus={() => selected.read()}></textarea>
-		{#if chatRunsOn}
-			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{chatRunsOn}</p>
+		{#if props.loading}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{m.agent_hist_restoring()}</p>
+		{/if}
+		{#if modelMenu.loading}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{m.agent_box_models_loading()}</p>
+		{/if}
+		{#if modelMenu.switching}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{m.agent_box_model_switching()}</p>
+		{/if}
+		{#if switchingLabels.length}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug" role="status">{switchingLabels.join('; ')}</p>
+		{/if}
+		{#if modelMenu.chatRunsOn}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{modelMenu.chatRunsOn}</p>
+		{/if}
+		{#if !modelMenu.acpModelOwns && !modelMenu.showModelMenu}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">
+				{modelMenu.capability.kind === 'unknown' ? m.agent_box_model_capability_checking() : m.agent_box_model_capability_none()}
+			</p>
+		{:else if modelMenu.showModelMenu && modelMenu.modelData && !modelMenu.loading && !modelMenu.modelError && !modelMenu.modelGroups.length}
+			<p class="text-muted px-1 pt-1 text-[11px] leading-snug">{m.agent_box_models_empty()}</p>
+		{/if}
+		{#if modelMenu.modelError}
+			<p class="text-error-ink px-1 pt-1 text-[11px] leading-snug" role="alert">
+				{localizeMainError(modelMenu.modelError)}
+				{#if modelMenu.catalogFailed}
+					<button type="button" class="btn btn-xs preset-tonal ml-1" onclick={() => modelMenu.reload()}>{m.agent_panel_try_again()}</button>
+				{/if}
+			</p>
+		{/if}
+		{#if permError}
+			<p class="text-error-ink px-1 pt-1 text-[11px] leading-snug" role="alert">{localizeMainError(permError)}</p>
 		{/if}
 		<div class="border-surface-200-800 mt-1.5 flex items-end gap-1.5 border-t pt-1.5">
 			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -413,40 +298,65 @@
 					onImages={(files) => images.add(files)}
 					onAttachFile={() => (detached = null)}
 				/>
-				{#if modelData && modelGroups.length}
-					<!-- 模型 / 思考强度：写 DSH 的默认模型选择（settings.json），新对话起生效 -->
+				{#if modelMenu.showModelMenu && modelMenu.modelGroups.length}
+					<!-- 空白会话可以选启动模型；启动后保持原模型，其他会话使用新默认值 -->
 					<MenuDropdown
-						groups={modelGroups}
+						groups={modelMenu.modelGroups}
 						placement="bottom-start"
 						onSelect={(v) => {
 							const [provider, ...rest] = String(v).split('::');
-							void applyModel({ provider, model: rest.join('::') });
+							void modelMenu.applyModel({ provider, model: rest.join('::') });
 						}}
-					>
-						{#snippet trigger(attrs)}
-							<!-- the label is cut short in the box: the whole of it on hover -->
-							{@render settingTrigger({ ...attrs, title: currentModelLabel }, currentModelLabel, '切换模型（新对话生效）')}
-						{/snippet}
-					</MenuDropdown>
-					<MenuDropdown
-						groups={effortGroups}
-						placement="bottom-start"
-						onSelect={(value) => void applyModel({ reasoningEffort: value || null })}
 					>
 						{#snippet trigger(attrs)}
 							{@render settingTrigger(
 								attrs,
-								currentEffortLabel,
-								nativeSession?.selectModel ? '思考强度（新对话生效；已开始的对话保持原设置）' : '思考强度（新对话生效）'
+								modelMenu.currentModelLabel,
+								m.agent_box_switch_model_tip(),
+								undefined,
+								modelMenu.switching,
+								props.loading
 							)}
 						{/snippet}
 					</MenuDropdown>
-					<PanelExpandToggle />
 				{/if}
-				{#each props.config as option (option.id)}
-					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => props.onConfig(option.id, v)}>
+				{#if modelMenu.showEffortMenu && modelMenu.currentEfforts.length}
+					<MenuDropdown
+						groups={modelMenu.effortGroups}
+						placement="bottom-start"
+						onSelect={(value) => void modelMenu.applyModel({ reasoningEffort: value || null })}
+					>
 						{#snippet trigger(attrs)}
-							{@render settingTrigger(attrs, configOptionButton(option), option.description ?? option.name, option.name)}
+							{@render settingTrigger(
+								attrs,
+								modelMenu.currentEffortLabel,
+								m.agent_box_effort_tip(),
+								undefined,
+								modelMenu.switching,
+								props.loading
+							)}
+						{/snippet}
+					</MenuDropdown>
+				{/if}
+				{#if permMenuOn}
+					<MenuDropdown groups={permGroups} placement="bottom-start" onSelect={(v) => selectPermission(String(v))}>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(attrs, currentPermLabel, m.agent_box_permission_label())}
+						{/snippet}
+					</MenuDropdown>
+				{/if}
+				<PanelExpandToggle />
+				{#each props.config as option (option.id)}
+					<MenuDropdown groups={configOptionMenu(option)} placement="bottom-start" onSelect={(v) => void props.onConfig(option.id, v)}>
+						{#snippet trigger(attrs)}
+							{@render settingTrigger(
+								attrs,
+								configOptionButton(option),
+								option.description ?? option.name,
+								option.name,
+								!!agentSession.configSwitching[option.id],
+								props.loading
+							)}
 						{/snippet}
 					</MenuDropdown>
 				{/each}
@@ -472,7 +382,7 @@
 			{:else}
 				<button
 					class="btn-icon preset-filled-primary-500 size-7 shrink-0 rounded-lg p-0"
-					disabled={empty}
+					disabled={empty || props.loading}
 					use:tip={m.agent_panel_send()}
 					aria-label={m.agent_panel_send()}
 					onclick={send}

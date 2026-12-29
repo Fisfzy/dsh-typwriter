@@ -12,13 +12,18 @@ import { orcaAgentName } from './agentPanel/orcaAgent';
 import { contextAround, refinedText, refinePrompt } from './refinePrompt';
 import type { RefineAction } from './refineActions';
 import { refineAgentsOffered, refineTurnedOff } from './refineAgents.svelte';
+import type { AppSettings } from '$lib/settings';
 
 type AgentBridge = {
+	/** The plugin's text runner, unlike general chat, does not execute agent tools. */
+	supportsPaperProposals?: boolean;
+	paperProposalStatus?: () => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
 	run(
 		id: string,
 		prompt: string,
 		system: string,
-		agent: RefineAgent
+		agent: RefineAgent,
+		selectionModel?: AppSettings['selectionEditModel']
 	): Promise<{ ok: true; text: string } | { ok: false; error: string; cancelled?: true }>;
 	cancel(id: string): void;
 	detect(): Promise<Record<PresetAgent, boolean>>;

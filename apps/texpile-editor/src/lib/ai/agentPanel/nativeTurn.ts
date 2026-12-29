@@ -1,3 +1,5 @@
+import { m } from '$lib/paraglide/messages';
+import { localizeMainError } from '$lib/i18n/mainErrorText';
 import type { PromptResult } from './agentPanel.types';
 
 export type WireEvent = { type: string; seq: number; time: number } & Record<string, unknown>;
@@ -28,16 +30,15 @@ type TurnData = {
 function terminalResult(type: string, payload?: TurnData): PromptResult | undefined {
 	if (type === 'turn/aborted' || (type === 'turn/end' && payload?.reason?.kind === 'aborted')) return cancelled();
 	if (type === 'turn/error' || (type === 'turn/end' && payload?.reason?.kind === 'error')) {
-		return failure(
-			payload?.reason?.error?.message || (typeof payload?.error === 'string' ? payload.error : payload?.error?.message) || 'AGENT 轮次失败'
-		);
+		const raw = payload?.reason?.error?.message || (typeof payload?.error === 'string' ? payload.error : payload?.error?.message);
+		return failure(localizeMainError(raw, m.agent_turn_failed()));
 	}
 	if (type !== 'turn/end') return undefined;
 	switch (payload?.reason?.kind) {
 		case 'blocked':
-			return failure('AGENT 轮次被阻止');
+			return failure(m.agent_turn_blocked());
 		case 'interrupted':
-			return failure('AGENT 轮次已中断');
+			return failure(m.agent_turn_interrupted());
 		case 'max-tokens':
 			return { ok: true, stopReason: 'max_tokens', changes: [] };
 		default:

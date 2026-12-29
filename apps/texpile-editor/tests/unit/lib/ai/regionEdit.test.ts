@@ -5,6 +5,7 @@ import { provideAgentHost } from '$lib/ai/agentPanel/agentHost.svelte';
 import { fileService } from '$lib/files/service/fileService';
 import { toaster } from '$lib/modals/toaster-svelte';
 import { settings } from '$lib/settings';
+import { setLocale } from '$lib/paraglide/runtime';
 
 type ToastOptions = {
 	id?: string;
@@ -51,6 +52,8 @@ const host = {
 	openCompareTab: vi.fn(),
 	openFile: vi.fn(),
 	writeText: vi.fn(async (_path: string, _content: string) => {}),
+	paperText: () => null,
+	applyPaperProposal: vi.fn(async () => true),
 	flushPendingSave: vi.fn(async () => {}),
 	selection: () => null
 };
@@ -58,6 +61,8 @@ const host = {
 const last = () => toasts[toasts.length - 1];
 
 beforeEach(() => {
+	// the toasts are catalogued since 1.10: what they say is checked in the catalog's own words
+	setLocale('zh-Hans', { reload: false });
 	vi.useFakeTimers();
 	toasts = [];
 	disk = BEFORE;
@@ -86,6 +91,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+	setLocale('en', { reload: false });
 });
 
 it('says when a change leaves the selected lines or characters', () => {
@@ -128,7 +134,7 @@ it('runs the edit, brings the change in, asks keep or revert, and reverting clos
 		expect(ends).toMatchObject([{ type: 'turn/end', sessionId: 'region-1', regionEdit: true }]);
 		expect(last()).toMatchObject({ type: 'success', closable: false, action: { label: '确认保留' }, meta: { secondary: { label: '回退' } } });
 		expect(last().description).toContain('main.typ +1 −1');
-		expect(last().description).toContain('AGENT：SPIKE-DONE');
+		expect(last().description).toContain('AGENT: SPIKE-DONE');
 
 		gateway.regionEditFinish.mockResolvedValueOnce({ ok: true, reverted: ['main.typ'] });
 		disk = BEFORE;

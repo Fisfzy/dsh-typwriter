@@ -141,8 +141,18 @@ it('reports a missing terminal event as a timeout, not a successful edit', async
 	vi.useFakeTimers();
 	const result = nativeSessionBridge()!.prompt([{ type: 'text', text: 'Edit' }]);
 	event('assistant/message', { message: { content: [{ type: 'text', text: 'Still working' }] } });
-	await vi.advanceTimersByTimeAsync(300000);
-	await expect(result).resolves.toMatchObject({ ok: false, stopReason: 'error' });
+	// Orca's agents get five minutes: three minutes in, the turn is still theirs to finish
+	await vi.advanceTimersByTimeAsync(180000);
+	let settled = false;
+	void result.then(() => (settled = true));
+	await Promise.resolve();
+	expect(settled).toBe(false);
+	await vi.advanceTimersByTimeAsync(120000);
+	await expect(result).resolves.toMatchObject({
+		ok: false,
+		stopReason: 'error',
+		error: 'No agent turn-end event received (5-minute timeout)'
+	});
 });
 
 it('does not get stuck if Stop is pressed before the prompt RPC replies', async () => {

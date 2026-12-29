@@ -10,10 +10,11 @@
 	import { cancelCornerCollection, collectNextJump, startCornerCollection } from './regionResolve';
 	import { sendRegionEdit, type RegionPayload } from './agentCanvasTurn';
 	import { describeRange, type RangeDescription } from './describeRange';
-	import { finishAgentRegion } from '$lib/ai/agentRegion.svelte';
 	import { fileService } from '$lib/files/service/fileService';
+	import { toLf } from '$lib/workspace/edits/lineEndings';
 	import AgentIntentCard from './AgentIntentCard.svelte';
 	import { drawRegionBox, drawStroke, normRect, type Pt, type Stroke } from './canvasDraw';
+	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
 		/** 预览页已渲染（status.pages > 0）——两种定位的前提 */
@@ -73,7 +74,7 @@
 			return s.replace(/\\/g, '/').toLowerCase();
 		}
 		if (norm(a.filepath) !== norm(b.filepath)) {
-			error = '两个角落在不同的文件里，请重新框选同一页';
+			error = m.canvas_err_corners_diff_file();
 			phase = 'collect';
 			collected = 0;
 			startCornerCollection(onCorners, (n) => (collected = n));
@@ -82,9 +83,9 @@
 		pendingRegion = {
 			file: a.filepath,
 			fromLine: Math.min(a.line, b.line) + 1,
-			toLine: Math.max(a.line, b.line) + 1,
-			via: 'preview-box'
+			toLine: Math.max(a.line, b.line) + 1
 		};
+		void refreshRangeInfo(pendingRegion);
 		phase = 'intent';
 	}
 
@@ -109,21 +110,24 @@
 	let rangeInfo = $state<RangeDescription | null>(null);
 
 	async function refreshRangeInfo(r: RegionPayload): Promise<void> {
+		rangeInfo = null;
 		try {
-			const text = await fileService.readText(r.file);
+			const text = r.source ?? toLf(await fileService.readText(r.file));
+			if (pendingRegion !== r) return;
+			pendingRegion = { ...r, source: text };
 			rangeInfo = describeRange(text, r.fromLine, r.toLine);
 		} catch {
-			rangeInfo = null;
+			if (pendingRegion === r) error = m.canvas_err_read_source();
 		}
 	}
 
 	async function resolveRegion(): Promise<void> {
 		if (!region || region.w < 8 || region.h < 8) {
-			error = '先用框选工具圈一个区域';
+			error = m.canvas_err_draw_region_first();
 			return;
 		}
 		if (!pageReady) {
-			error = '预览还没渲染出来，等一下再发';
+			error = m.canvas_err_preview_not_ready();
 			return;
 		}
 		error = null;
@@ -142,13 +146,12 @@
 				return s.replace(/\\/g, '/').toLowerCase();
 			}
 			if (norm(a.filepath) !== norm(b.filepath)) {
-				throw new Error('圈选横跨了两个文件，先分开圈');
+				throw new Error(m.canvas_err_box_cross_file());
 			}
 			pendingRegion = {
 				file: a.filepath,
 				fromLine: Math.min(a.line, b.line) + 1,
-				toLine: Math.max(a.line, b.line) + 1,
-				via: 'preview-box'
+				toLine: Math.max(a.line, b.line) + 1
 			};
 			phase = 'intent';
 			void refreshRangeInfo(pendingRegion);
@@ -167,6 +170,7 @@
 		try {
 			const cr = canvas?.getBoundingClientRect();
 			const highlight = cr && region ? { left: cr.left + region.x, top: cr.top + region.y, width: region.w, height: region.h } : undefined;
+			if (pendingRegion.source === undefined) throw new Error(m.canvas_err_source_unread());
 			await sendRegionEdit(pendingRegion, intent, highlight);
 			strokes = [];
 			pendingRegion = null;
@@ -177,12 +181,12 @@
 			onDone();
 		} catch (e) {
 			phase = 'intent';
-			finishAgentRegion('failed');
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
 
 	function dismiss(): void {
+		if (busy) return;
 		cancelCornerCollection();
 		onDismiss();
 	}
@@ -339,7 +343,7 @@
 			class="bg-surface-100-900 border-surface-300-700 rounded-container absolute top-14 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 border px-2.5 py-1 text-xs shadow-sm"
 			style:pointer-events="none"
 		>
-			<LoaderCircle class="size-3.5 animate-spin" /><span>AGENT 正在修改，完成后画布自动关闭（进度见 AGENT 面板）</span>
+			<LoaderCircle class="size-3.5 animate-spin" /><span>{m.canvas_sending_status()}</span>
 		</div>
 	{/if}
 
@@ -350,11 +354,15 @@
 			style:pointer-events="none"
 		>
 			{#if !pageReady}
-				<span class="text-muted">等预览渲染出内容再框选</span>
+				<span class="text-muted">{m.canvas_wait_preview_box()}</span>
 			{:else if !region}
-				<SquareDashed class="text-primary-ink size-3.5" /><span>在预览上<strong>拖一个框</strong>圈住要改的内容</span>
+				<SquareDashed class="text-primary-ink size-3.5" /><span
+					>{m.canvas_drag_box_pre()}<strong>{m.canvas_drag_box_strong()}</strong>{m.canvas_drag_box_post()}</span
+				>
 			{:else}
-				<SquareDashed class="text-primary-ink size-3.5" /><span>已圈选 ✓ 点<strong>意图</strong>写修改要求</span>
+				<SquareDashed class="text-primary-ink size-3.5" /><span
+					>{m.canvas_box_done_pre()}<strong>{m.canvas_intent_label()}</strong>{m.canvas_box_done_post()}</span
+				>
 			{/if}
 		</div>
 	{/if}
@@ -366,13 +374,17 @@
 			style:pointer-events="none"
 		>
 			{#if !pageReady}
-				<span class="text-muted">等预览渲染出内容再点击定位</span>
+				<span class="text-muted">{m.canvas_wait_preview_locate()}</span>
 			{:else if collected === 0}
-				<Crosshair class="text-primary-ink size-3.5" /><span>点击区域的<strong>左上角</strong></span>
+				<Crosshair class="text-primary-ink size-3.5" /><span
+					>{m.canvas_click_tl_pre()}<strong>{m.canvas_click_tl_strong()}</strong>{m.canvas_click_tl_post()}</span
+				>
 			{:else if collected === 1}
-				<Crosshair class="text-primary-ink size-3.5 animate-pulse" /><span>已记录左上角，再点<strong>右下角</strong></span>
+				<Crosshair class="text-primary-ink size-3.5 animate-pulse" /><span
+					>{m.canvas_click_br_pre()}<strong>{m.canvas_click_br_strong()}</strong>{m.canvas_click_br_post()}</span
+				>
 			{:else}
-				<span class="text-primary-ink">区域已定位 ✓</span>
+				<span class="text-primary-ink">{m.canvas_region_located()}</span>
 			{/if}
 		</div>
 	{/if}
@@ -389,7 +401,7 @@
 				if (e.key === 'Enter') commitText();
 				if (e.key === 'Escape') textDraft = null;
 			}}
-			placeholder="标注文字，回车确认"
+			placeholder={m.canvas_annotation_placeholder()}
 		/>
 	{/if}
 
@@ -399,7 +411,7 @@
 			bind:intent
 			range={pendingRegion}
 			details={rangeInfo}
-			busy={phase === 'resolving'}
+			busy={phase === 'resolving' || pendingRegion?.source === undefined}
 			{error}
 			onRangeChange={(from, to) => {
 				if (pendingRegion) {
@@ -422,7 +434,7 @@
 
 	{#if !pageReady}
 		<p class="text-muted absolute bottom-2 left-1/2 z-40 -translate-x-1/2 text-xs" style:pointer-events="none">
-			等预览渲染出内容再点击定位
+			{m.canvas_wait_preview_locate()}
 		</p>
 	{/if}
 </div>

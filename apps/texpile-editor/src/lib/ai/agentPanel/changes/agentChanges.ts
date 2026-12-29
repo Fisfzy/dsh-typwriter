@@ -2,8 +2,10 @@
 // as it was before the turn
 import { m } from '$lib/paraglide/messages';
 import type { GitBadge } from '$lib/workspace/scm/git';
+import { nativeBridge } from '$lib/workspace/fileSystem';
+import { toaster } from '$lib/modals/toaster-svelte';
 import { agentHost } from '../agentHost.svelte';
-import { readBefore } from './agentBefore';
+import { readRevertRecord } from './agentBefore';
 import type { ChangedFile } from '../agentPanel.types';
 
 export function changeBadge(file: ChangedFile): GitBadge {
@@ -19,12 +21,43 @@ export function openChanges(file: ChangedFile, agent: string): void {
 }
 
 export function canRevert(file: ChangedFile): boolean {
-	return file.ref !== null && readBefore(file.ref) !== null;
+	if (file.change === 'added' || !file.ref) return false;
+	const record = readRevertRecord(file.ref);
+	if (!record || record.after.kind === 'unknown' || !record.stillValid()) return false;
+	if (file.change === 'modified') return record.after.kind === 'text';
+	if (file.change === 'deleted') return record.after.kind === 'missing' && !!nativeBridge()?.fsOp;
+	return false;
 }
 
-/** writes the text from before the turn; an open file takes it the way it takes any change on disk */
-export async function revertChange(file: ChangedFile): Promise<void> {
-	const text = file.ref ? readBefore(file.ref) : null;
-	if (text === null) return;
-	await agentHost.current?.writeText(file.path, text);
+/** 条件回退：绝不退回 writeText 强写。失败时保留用户内容并说明原因。 */
+export async function revertChange(file: ChangedFile): Promise<boolean> {
+	function fail(description: string): boolean {
+		toaster.error({ title: m.agent_revert_failed_title(), description, duration: 8000 });
+		return false;
+	}
+	const host = agentHost.current;
+	const ref = file.ref;
+	const record = ref ? readRevertRecord(ref) : undefined;
+	if (!host || !ref || !record) return fail(m.agent_revert_no_record());
+	if (file.change === 'added' || record.after.kind === 'unknown') return fail(m.agent_revert_unknown_after());
+	const rec = record;
+	function stillValid(): boolean {
+		return rec.stillValid() && agentHost.current === host;
+	}
+	if (!stillValid()) return fail(m.agent_revert_stale());
+
+	if (file.change === 'modified') {
+		if (record.after.kind !== 'text' || !host.revertFileIfUnchanged) return fail(m.agent_revert_unsupported());
+		const ok = await host.revertFileIfUnchanged(file.path, record.after.text, record.before, stillValid).catch(() => false);
+		if (!ok) return fail(m.agent_revert_file_changed());
+		return true;
+	}
+	if (file.change === 'deleted') {
+		if (record.after.kind !== 'missing' || !host.restoreDeletedFile) return fail(m.agent_revert_delete_unconfirmed());
+		if (!nativeBridge()?.fsOp) return fail(m.agent_revert_exclusive_unsupported());
+		const ok = await host.restoreDeletedFile(file.path, record.before, stillValid).catch(() => false);
+		if (!ok) return fail(m.agent_revert_target_conflict());
+		return true;
+	}
+	return fail(m.agent_revert_added_no_before());
 }

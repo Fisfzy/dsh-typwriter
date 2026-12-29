@@ -70,23 +70,33 @@
   }
 
   // 超时按通道分类，不再一刀切：
-  //  - PATIENT：等再久也算正常（模型回话、下载、编译、用户还开着的对话框），不设超时；
-  //  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
-  //  - 其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
-  //    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
-  var PATIENT = /^(acp:|agent:|dialog:|wordExport:|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check)/;
-  var IDEMPOTENT = /^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|identity)|debug:log)/;
+	//  - PATIENT：等再久也算正常（模型回话、下载、编译、用户还开着的对话框、连远端的 git、Zotero 导出、
+	//    DOI / ISBN / PMID 的联网查询、下载 Typst Universe 模板），不设超时；
+	//  - IDEMPOTENT：只读且可重复的通道，超时后重试一次；
+	//  其余（写入类）：超时就报错，不重发——上一次其实还在跑，重发会把一件事做两遍
+	//    （润色因此报过「上一次润色还在进行」，文件操作也会重复）。
+	var PATIENT =
+		/^(acp:|agent:|dialog:|wordExport:|zotero:export|doi:|templates:universeUnpack|toolchain:probe|typst:(compile|resolve|lsp:start|preview:prepare|tinymist:(install|remove))|terminal:spawn|update:check|git:(fetch|fetchQuiet|sync|publish|push|combine|clone)|git:(finishCombine|cancelCombine|keepSide|commit|restore|switch|stage|unstage|discard|init|trustRepo|setIdentity|addRemote)$)/;
+	var IDEMPOTENT =
+		/^(fs:(read|stat|tree|treeScan|scan|probe|search|realRelative)|settings:get|window:bootstrap|shell:revealItem|terminal:available|typst:(packageFiles|tinymist:status)|acp:(detect|chats|config)|agent:(detect|listSkills|listPlugins|modelInfo|permissionGet|mcpList|zoteroToken)|git:(status|show|showAt|fileAt|log|fileLog|changesIn|changesSince|branches|remotes|identity|restoreInTheWay|recheck)|history:(list|read|usage|all)|debug:log)/;
   function invoke(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     var patient = PATIENT.test(fn);
     var mayRetry = IDEMPOTENT.test(fn);
     var attempt = function (n) {
       var ctrl = !patient && typeof AbortController === 'function' ? new AbortController() : null;
-      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+			var timer = ctrl
+				? setTimeout(function () {
+						ctrl.abort();
+					}, 15000)
+				: null;
       var p = fetchOnce(fn, args, ctrl ? ctrl.signal : undefined);
-      if (timer) p = p.finally(function () { clearTimeout(timer); });
+			if (timer)
+				p = p.finally(function () {
+					clearTimeout(timer);
+				});
       return p.catch(function (e) {
-        if (n > 0 && mayRetry && (e && (e.name === 'AbortError' || String(e).indexOf('Failed to fetch') >= 0))) {
+				if (n > 0 && mayRetry && e && (e.name === 'AbortError' || String(e).indexOf('Failed to fetch') >= 0)) {
           return attempt(n - 1);
         }
         throw e;
@@ -197,12 +207,14 @@
         method: method,
         payload: { args: args || {} }
       })
-    }).then(function (res) {
+		})
+			.then(function (res) {
       return res.json();
-    }).then(function (env) {
+			})
+			.then(function (env) {
       var r = env && env.result;
       if (r && r.ok) return r.value;
-      var err = new Error((r && r.error && r.error.message) || ('gateway error: ' + method));
+				var err = new Error((r && r.error && r.error.message) || 'gateway error: ' + method);
       err.api = true;
       err.code = r && r.error && r.error.code;
       err.details = r && r.error && r.error.details;
@@ -747,6 +759,149 @@
         ok: false,
         error: 'Typst 没有 SyncTeX 数据；请用右侧「预览」面板点击跳转（tinymist 提供）。'
       });
+    },
+
+    // ---- Git：源代码管理面板、文件树徽标与历史 ----
+    // 参数顺序与 Texpile electron/preload.ts 完全一致（应用包按它编译）；宿主是 src/host/git.js 的沙箱引擎：
+    // 根目录与每个文件路径都限制在已打开的工作区内（越界即 EACCES），分支名 / 版本号 / 远端名先校验再进 argv。
+    gitStatus: function (root) {
+      return invoke('git:status', root);
+    },
+    gitShow: function (path) {
+      return invoke('git:show', path);
+    },
+    gitShowAt: function (path, ref) {
+      return invoke('git:showAt', path, ref);
+    },
+    gitFileAt: function (root, path, ref) {
+      return invoke('git:fileAt', root, path, ref);
+    },
+    gitLog: function (root, limit) {
+      return invoke('git:log', root, limit == null ? null : limit);
+    },
+    // 一个文件的版本，跨过重命名 -> { ok, entries }；时间线一页一页地问
+    gitFileLog: function (root, path, limit) {
+      return invoke('git:fileLog', root, path, limit == null ? null : limit);
+    },
+    gitChangesIn: function (root, hash) {
+      return invoke('git:changesIn', root, hash);
+    },
+    gitChangesSince: function (root, hash) {
+      return invoke('git:changesSince', root, hash);
+    },
+    gitInit: function (dir) {
+      return invoke('git:init', dir);
+    },
+    gitStage: function (root, paths) {
+      return invoke('git:stage', root, Array.isArray(paths) ? paths : []);
+    },
+    gitUnstage: function (root, paths) {
+      return invoke('git:unstage', root, Array.isArray(paths) ? paths : []);
+    },
+    gitDiscard: function (root, paths) {
+      return invoke('git:discard', root, Array.isArray(paths) ? paths : []);
+    },
+    gitCommit: function (root, message) {
+      return invoke('git:commit', root, message);
+    },
+    gitRestore: function (root, hash, message) {
+      return invoke('git:restore', root, hash, message);
+    },
+    gitRestoreInTheWay: function (root, hash) {
+      return invoke('git:restoreInTheWay', root, hash);
+    },
+    gitIdentity: function (root) {
+      return invoke('git:identity', root);
+    },
+    gitSetIdentity: function (root, name, email) {
+      return invoke('git:setIdentity', root, name, email);
+    },
+    gitBranches: function (root) {
+      return invoke('git:branches', root);
+    },
+    gitSwitch: function (root, name) {
+      return invoke('git:switch', root, name);
+    },
+    gitRemotes: function (root) {
+      return invoke('git:remotes', root);
+    },
+    gitAddRemote: function (root, name, url) {
+      return invoke('git:addRemote', root, name, url);
+    },
+    // 把这个分支推到它已跟踪的上游 -> { ok, failure?, remote? }。只 push，不 fetch / merge
+    gitPush: function (root) {
+      return invoke('git:push', root);
+    },
+    gitPublish: function (root, remote) {
+      return invoke('git:publish', root, remote);
+    },
+    gitFetch: function (root) {
+      return invoke('git:fetch', root);
+    },
+    gitFetchQuiet: function (root) {
+      return invoke('git:fetchQuiet', root);
+    },
+    gitSync: function (root, message) {
+      return invoke('git:sync', root, message == null ? '' : message);
+    },
+    gitTrustRepo: function (root) {
+      return invoke('git:trustRepo', root);
+    },
+    gitCombine: function (root, message) {
+      return invoke('git:combine', root, message == null ? '' : message);
+    },
+    gitFinishCombine: function (root) {
+      return invoke('git:finishCombine', root);
+    },
+    gitCancelCombine: function (root) {
+      return invoke('git:cancelCombine', root);
+    },
+    gitKeepSide: function (root, path, side) {
+      return invoke('git:keepSide', root, path, side);
+    },
+    gitRecheck: function () {
+      return invoke('git:recheck');
+    },
+    // 克隆到 <parent>/<name> -> { ok, path?, failure? }；进度由 onGitCloneProgress 送来。
+    // shallow：只要最新版本（模板的历史反正会留下）
+    gitClone: function (url, parent, name, opts) {
+      return invoke('git:clone', url, parent, name, opts);
+    },
+    // 停下这个克隆；git 会删掉它已下载的东西
+    gitCancelClone: function () {
+      return invoke('git:cancelClone');
+    },
+    onGitCloneProgress: function (cb) {
+      return on('git:cloneProgress', cb);
+    },
+
+    // ---- 本地历史（LocalHistory）：每次保存一份副本，放在插件的数据目录里 -> 条目或 null ----
+    localHistoryAdd: function (path, content, source) {
+      return invoke('history:add', path, content, source);
+    },
+    localHistoryList: function (path) {
+      return invoke('history:list', path);
+    },
+    localHistoryRead: function (path, id) {
+      return invoke('history:read', path, id);
+    },
+    localHistoryRemove: function (path, id) {
+      return invoke('history:remove', path, id);
+    },
+    localHistoryRename: function (path, id, label) {
+      return invoke('history:rename', path, id, label);
+    },
+    localHistoryRemoveAll: function () {
+      return invoke('history:removeAll');
+    },
+    localHistoryMove: function (from, to) {
+      return invoke('history:move', from, to);
+    },
+    localHistoryUsage: function () {
+      return invoke('history:usage');
+    },
+    localHistoryAll: function (root) {
+      return invoke('history:all', root);
     }
   };
 
@@ -838,6 +993,15 @@
     onExit: function (cb) {
       return on('typst:lsp:exit', cb);
     },
+		getBackendSettings: function () {
+			return invoke('typst:backend:getSettings');
+		},
+		setBackendVisibility: function (visible) {
+			return invoke('typst:backend:visibility', visible);
+		},
+		onBackendSettings: function (cb) {
+			return on('typst:backend:settings', cb);
+		},
 
     // ---- 实时预览 ----
     // host 形如 "127.0.0.1:23625"；直接返回它自己的页面地址
@@ -916,9 +1080,99 @@
       return function () {};
     }
   };
-  window.texpileZotero = undefined;
-  window.texpileDoi = undefined;
-  window.texpileTemplates = undefined;
+  // ================= 学术写作：Zotero / DOI / 模板 =================
+  // 等价于 Texpile electron/src/preload.ts 的 texpileZotero / texpileDoi / texpileTemplates：方法名、
+  // 通道名、参数顺序与 src/host/academic-rpc.js 的 ACADEMIC_SHIM_METHODS 一一对应（宿主两种参数写法都收）。
+  // 这份 shim 是原样下发的经典脚本，import 不了那边的 buildAcademicBridges，所以表在这里手写一份；
+  // academic.test.js 会拿 ACADEMIC_SHIM_METHODS 逐通道核对，防止两边漂移。
+  // 宿主与页面之间是 JSON：缩略图字节以 base64 过河，这里还原成 Uint8Array（编辑器直接 new Blob([bytes])）。
+  function base64ToBytes(b64) {
+    var bin = atob(String(b64 || ''));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  window.texpileZotero = {
+    // Zotero 开着吗、装了 Better BibTeX 吗 -> { ok, running, bbt }
+    probe: function () {
+      return invoke('zotero:probe');
+    },
+    // 文献库里匹配的条目与 citekey -> { ok, items }；喂给插入引用的选择框
+    search: function (query) {
+      return invoke('zotero:search', query);
+    },
+    // 选中的条目按 BBT 翻译器导出成 bib 文本 -> { ok, bib }
+    exportBib: function (keys, translator) {
+      return invoke('zotero:export', keys, translator);
+    }
+  };
+  window.texpileDoi = {
+    // doi.org 登记的 BibTeX -> { ok, bibtex } | { ok: false, reason }
+    lookup: function (doi) {
+      return invoke('doi:lookup', doi);
+    },
+    // Crossref / Datacite 按标题找到的论文 -> { ok, hits }
+    search: function (query) {
+      return invoke('doi:search', query);
+    },
+    // Open Library 按 ISBN -> { ok, bibtex }
+    isbn: function (isbn) {
+      return invoke('doi:isbn', isbn);
+    },
+    // PubMed 记录的 DOI（没有的话给条目）-> { ok, doi } | { ok, bibtex }
+    pmid: function (pmid) {
+      return invoke('doi:pmid', pmid);
+    }
+  };
+  window.texpileTemplates = {
+    // ---- 用户存下来的模板（宿主放在插件的数据目录）----
+    list: function () {
+      return invoke('templates:list');
+    },
+    // 工程里的文件与大小 -> { files, truncated, limit }
+    survey: function (root) {
+      return invoke('templates:survey', root);
+    },
+    // 存下工程里的文件 -> UserTemplate
+    save: function (req) {
+      return invoke('templates:save', req);
+    },
+    update: function (id, name, description) {
+      return invoke('templates:update', id, name, description);
+    },
+    remove: function (id) {
+      return invoke('templates:delete', id);
+    },
+    // 把模板拷进 root（已有文件不动）-> 主文件的绝对路径
+    apply: function (id, root) {
+      return invoke('templates:apply', id, root);
+    },
+    // 暂存目录：先解包到这里，再 adopt 进工程
+    stage: function () {
+      return invoke('templates:stage');
+    },
+    adopt: function (dir, root) {
+      return invoke('templates:adopt', dir, root);
+    },
+    discard: function (dir) {
+      return invoke('templates:discard', dir);
+    },
+    // ---- Typst Universe 画廊（只在画廊打开时联网）----
+    universeIndex: function () {
+      return invoke('templates:universeIndex');
+    },
+    // 缩略图 -> { ok, bytes: Uint8Array, type } | { ok: false }
+    universeThumbnail: function (name, version) {
+      return invoke('templates:universeThumbnail', name, version).then(function (got) {
+        var b64 = got && got.ok ? got.bytes && got.bytes.base64 : null;
+        return typeof b64 === 'string' ? { ok: true, bytes: base64ToBytes(b64), type: got.type } : { ok: false };
+      });
+    },
+    // 下载 Universe 模板并解进暂存目录 -> { entryPath }
+    universeUnpack: function (name, version, dir) {
+      return invoke('templates:universeUnpack', name, version, dir);
+    }
+  };
 
   // ================= window.texpileAcp：底部 Agent 面板（这里接的是 DSH） =================
   window.texpileAcp = {
@@ -964,8 +1218,9 @@
     }
   };
 
-  // 润色代理（Refine）：DSH 走 `--profile headless`，prompt 进、文本出
+  // 润色和圈选提案：独立 ACP 会话只返回文本，不执行工具。
   window.texpileAgent = {
+    supportsPaperProposals: true,
     detect: function () {
       return invoke('agent:detect').catch(function () {
         return {};
@@ -1038,8 +1293,8 @@
       // 形状必须与 AgentModelList 一致：{ ok: true, models: [...] }
       return Promise.resolve({ ok: true, models: [] });
     },
-    run: function (id, prompt, system, agent) {
-      return invoke('agent:run', { id: id, prompt: prompt, system: system, agent: agent });
+    run: function (id, prompt, system, agent, model) {
+      return invoke('agent:run', { id: id, prompt: prompt, system: system, agent: agent, model: model || null });
     },
     cancel: function (id) {
       send('agent:cancel', [id]);
@@ -1052,18 +1307,36 @@
     var __cw = console.warn.bind(console);
     console.error = function () {
       try {
-        dbg('console.error ' + Array.prototype.map.call(arguments, function (a) { return String((a && a.stack) || (a && a.message) || a); }).join(' ').slice(0, 1500));
+				dbg(
+					'console.error ' +
+						Array.prototype.map
+							.call(arguments, function (a) {
+								return String((a && a.stack) || (a && a.message) || a);
+							})
+							.join(' ')
+							.slice(0, 1500)
+				);
       } catch (e) {}
       return __ce.apply(null, arguments);
     };
     console.warn = function () {
       try {
-        dbg('console.warn ' + Array.prototype.map.call(arguments, function (a) { return String((a && a.message) || a); }).join(' ').slice(0, 800));
+				dbg(
+					'console.warn ' +
+						Array.prototype.map
+							.call(arguments, function (a) {
+								return String((a && a.message) || a);
+							})
+							.join(' ')
+							.slice(0, 800)
+				);
       } catch (e) {}
       return __cw.apply(null, arguments);
     };
     window.addEventListener('unhandledrejection', function (e) {
-      try { dbg('unhandledrejection ' + String((e && e.reason && e.reason.message) || (e && e.reason) || '?')); } catch (err) {}
+			try {
+				dbg('unhandledrejection ' + String((e && e.reason && e.reason.message) || (e && e.reason) || '?'));
+			} catch (err) {}
     });
   } catch (e) {
     /* ignore */
@@ -1078,11 +1351,15 @@
   window.texpileSession = (function () {
     var rpcSeq = 0;
     function call(endpoint, args) {
-      var rpcId = 'tw-' + (++rpcSeq);
+			var rpcId = 'tw-' + ++rpcSeq;
       var t0 = Date.now();
       // 15s 上限：没有它，桌面端一旦请求挂住，画布的「发送」就永远转圈，界面无法自解释
       var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+			var timer = ctrl
+				? setTimeout(function () {
+						ctrl.abort();
+					}, 15000)
+				: null;
       dbg('session ' + endpoint + ' ->');
       return fetch('/api/' + endpoint, {
         method: 'POST',
@@ -1092,11 +1369,15 @@
         body: JSON.stringify({ type: 'client-request', rpcId: rpcId, method: endpoint, payload: { args: args || {} } })
       })
         .then(function (r) {
-          return r.text().then(function (t) { return { status: r.status, text: t }; });
+					return r.text().then(function (t) {
+						return { status: r.status, text: t };
+					});
         })
         .then(function (x) {
           var env;
-          try { env = JSON.parse(x.text); } catch (e) {
+					try {
+						env = JSON.parse(x.text);
+					} catch (e) {
             throw new Error('gateway ' + endpoint + ' 非 JSON 响应（HTTP ' + x.status + '）: ' + String(x.text).slice(0, 140));
           }
           var res = env && env.result;
@@ -1112,7 +1393,9 @@
           dbg('session ' + endpoint + ' FAIL ' + (Date.now() - t0) + 'ms ' + msg.slice(0, 300));
           throw new Error(msg);
         })
-        .finally(function () { if (timer) clearTimeout(timer); });
+				.finally(function () {
+					if (timer) clearTimeout(timer);
+				});
     }
 
     // ---- WS mux：一条 /api/remote.mux 承载任意多条逻辑流（follow/control）----
@@ -1152,12 +1435,20 @@
         var timer = setTimeout(function () {
           if (settled) return;
           settled = true;
-          ws = null; wsReady = null;
+					ws = null;
+					wsReady = null;
           dbg('mux timeout 12s ' + url);
-          try { sock.close(); } catch (e) {}
+					try {
+						sock.close();
+					} catch (e) {}
           reject(new Error('WS /api/remote.mux 连接超时（12s）: ' + url));
         }, 12000);
-        sock.onopen = function () { settled = true; clearTimeout(timer); dbg('mux open ' + url); resolve(sock); };
+				sock.onopen = function () {
+					settled = true;
+					clearTimeout(timer);
+					dbg('mux open ' + url);
+					resolve(sock);
+				};
         sock.onerror = function () {
           if (!settled) {
             settled = true;
@@ -1169,20 +1460,32 @@
         sock.onclose = function () {
           clearTimeout(timer);
           dbg('mux close ' + url);
-          ws = null; wsReady = null;
+					ws = null;
+					wsReady = null;
           var ids = Object.keys(streams);
-          var orphans = ids.map(function (id) { return streams[id]; });
+					var orphans = ids.map(function (id) {
+						return streams[id];
+					});
           streams = Object.create(null);
           for (var i = 0; i < orphans.length; i++) orphans[i] && orphans[i].onError && orphans[i].onError(new Error('WS 已断开'));
         };
         sock.onmessage = function (ev) {
           var msg;
-          try { msg = JSON.parse(ev.data); } catch (e) { return; }
+					try {
+						msg = JSON.parse(ev.data);
+					} catch (e) {
+						return;
+					}
           var s = streams[msg.streamId];
           if (!s) return;
           if (msg.type === 'item') s.onFrame && s.onFrame(msg.value);
-          else if (msg.type === 'error') { s.onError && s.onError(new Error(msg.error && msg.error.message || 'stream error')); delete streams[msg.streamId]; }
-          else if (msg.type === 'end') { s.onDone && s.onDone(); delete streams[msg.streamId]; }
+					else if (msg.type === 'error') {
+						s.onError && s.onError(new Error((msg.error && msg.error.message) || 'stream error'));
+						delete streams[msg.streamId];
+					} else if (msg.type === 'end') {
+						s.onDone && s.onDone();
+						delete streams[msg.streamId];
+					}
         };
         ws = sock;
       });
@@ -1190,18 +1493,25 @@
     }
     var streamSeq = 0;
     function openStream(endpoint, args, handlers) {
-      var id = 'tws-' + (++streamSeq);
+			var id = 'tws-' + ++streamSeq;
       streams[id] = handlers;
-      return ensureWs().then(function (sock) {
+			return ensureWs().then(
+				function (sock) {
         sock.send(JSON.stringify({ type: 'open', streamId: id, endpoint: endpoint, payload: { args: args || {} } }));
         return function cancel() {
-          try { sock.send(JSON.stringify({ type: 'cancel', streamId: id })); } catch (e) { /* ignore */ }
+						try {
+							sock.send(JSON.stringify({ type: 'cancel', streamId: id }));
+						} catch (e) {
+							/* ignore */
+						}
           delete streams[id];
         };
-      }, function (e) {
+				},
+				function (e) {
         delete streams[id];
         throw e;
-      });
+				}
+			);
     }
 
     // 目录 -> DSH Workspace：先 workspace/create（幂等），再用 workspaceId 建会话。
@@ -1219,7 +1529,9 @@
     }
 
     return {
-      available: function () { return true; },
+			available: function () {
+				return true;
+			},
       // 会话生命周期：绑定到"指定目录对应的 DSH Workspace"；不传 sessionId 则服务端新建。
       // workspace/create 失败（目录不可用等）时回退旧的 cwd 方式，至少会话还能用。
       create: function (opts) {
@@ -1238,7 +1550,7 @@
       prompt: function (sessionId, text, requestId) {
         return call('session/prompt', {
           request: {
-            requestId: requestId || 'tw-req-' + (++rpcSeq),
+						requestId: requestId || 'tw-req-' + ++rpcSeq,
             sessionId: sessionId,
             mode: 'queue',
             content: [{ type: 'text', text: text }]
@@ -1249,7 +1561,9 @@
         return call('session/cancel', { request: { sessionId: sessionId } });
       },
       list: function () {
-        return call('session/list', { _request: {} }).then(function (v) { return (v && v.items) || []; });
+				return call('session/list', { _request: {} }).then(function (v) {
+					return (v && v.items) || [];
+				});
       },
       page: function (sessionId, maxMessages) {
         return call('session/page', {
@@ -1295,17 +1609,21 @@
           }
           function tick() {
             if (cancelled) return;
-            page().then(function (v) {
+						page()
+							.then(function (v) {
               if (cancelled) return;
               var recs = (v && v.records) || [];
               for (var i = 0; i < recs.length; i++) emit(flatten(recs[i]));
-            }).catch(function (e) {
+							})
+							.catch(function (e) {
               if (!cancelled && handlers.onError) handlers.onError(new Error('跟随会话失败: ' + ((e && e.message) || e)));
-            }).finally(function () {
+							})
+							.finally(function () {
               if (!cancelled) timer = setTimeout(tick, 900);
             });
           }
-          return page().then(function (v) {
+					return page().then(
+						function (v) {
             if (cancelled) return function () {};
             var recs = (v && v.records) || [];
             var events = recs.map(flatten);
@@ -1318,32 +1636,52 @@
               cancelled = true;
               if (timer) clearTimeout(timer);
             };
-          }, function (e) {
+						},
+						function (e) {
             if (handlers.onError) handlers.onError(new Error('打开会话失败: ' + ((e && e.message) || e)));
             return function () {};
-          });
         }
-        var mux = openStream('session/follow', {
+					);
+				}
+				var mux = openStream(
+					'session/follow',
+					{
           request: { address: { kind: 'session', sessionId: sessionId }, assistantStream: true }
-        }, handlers);
+					},
+					handlers
+				);
         var settled = false;
         return new Promise(function (resolve) {
-          mux.then(function (cancelMux) {
+					mux.then(
+						function (cancelMux) {
             if (settled) {
-              try { cancelMux(); } catch (e) {}
+								try {
+									cancelMux();
+								} catch (e) {}
               return;
             }
             settled = true;
             resolve(cancelMux);
-          }, function () {
+						},
+						function () {
             if (settled) return;
             settled = true;
             resolve(pollMode());
-          });
+						}
+					);
           setTimeout(function () {
             if (settled) return;
             settled = true;
-            try { mux.then(function (c) { try { c(); } catch (e) {} }, function () {}); } catch (e) {}
+						try {
+							mux.then(
+								function (c) {
+									try {
+										c();
+									} catch (e) {}
+								},
+								function () {}
+							);
+						} catch (e) {}
             resolve(pollMode());
           }, 2500);
         });

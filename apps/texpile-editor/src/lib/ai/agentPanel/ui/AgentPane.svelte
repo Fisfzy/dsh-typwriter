@@ -10,6 +10,7 @@
 	import { agentUnavailable } from '../agentAvailability';
 	import { agentLabel } from '../agentNames';
 	import { tip } from '$lib/components/tooltip.svelte';
+	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
 		width?: number;
@@ -33,7 +34,7 @@
 <aside
 	class="border-surface-200-800 bg-surface-50-950 relative flex min-h-0 min-w-0 flex-col border-l"
 	style="grid-column: 4; grid-row: 2; width: {width}px"
-	aria-label="AGENT 对话"
+	aria-label={m.agent_pane_title()}
 >
 	<!-- WAI-ARIA window-splitter，与 PaneSplitter 同款手势与视觉：7px 抓取区横跨 1px 的边线 -->
 	<!-- eslint-disable-next-line svelte/valid-compile -->
@@ -41,7 +42,7 @@
 		class="hover:bg-primary-wash active:bg-primary-flood absolute inset-y-0 -left-[3px] z-10 w-[7px] cursor-col-resize transition-colors"
 		role="separator"
 		aria-orientation="vertical"
-		aria-label="调整 AGENT 对话宽度"
+		aria-label={m.agent_pane_resize_aria()}
 		tabindex="0"
 		onmousedown={onStartResize}
 		onkeydown={onResizeByKey}
@@ -51,7 +52,7 @@
 			<Bot class="size-4" />
 		</span>
 		<div class="min-w-0 flex-1">
-			<h2 class="truncate text-sm leading-5 font-semibold">Agent 对话</h2>
+			<h2 class="truncate text-sm leading-5 font-semibold">{m.agent_pane_title()}</h2>
 			{#if agentName}
 				<p class="text-muted truncate text-xs leading-4">{agentName}</p>
 			{/if}
@@ -60,9 +61,9 @@
 			<!-- 开新对话就放在历史入口旁边：真建一条全新会话，当前会话保留在 DSH 侧栏 -->
 			<button
 				class="btn-icon btn-icon-sm"
-				aria-label="开新对话"
-				title="开新对话"
-				disabled={agentSession.state !== 'ready'}
+				aria-label={m.agent_panel_new_chat()}
+				title={m.agent_panel_new_chat()}
+				disabled={agentSession.state !== 'ready' || agentSession.chatLoading}
 				onclick={() => void restartAgentSession(undefined, { fresh: true })}
 			>
 				<MessageSquarePlus class="size-4" />
@@ -70,9 +71,9 @@
 		{/if}
 		{#if agentSession.history}
 			<Popover positioning={{ placement: 'bottom-end', offset: { mainAxis: 8 } }} autoFocus={false}>
-				<Popover.Trigger class="btn-icon btn-icon-sm" aria-label="历史对话">
+				<Popover.Trigger class="btn-icon btn-icon-sm" aria-label={m.agent_hist_title()}>
 					{#snippet element(attrs)}
-						<button {...attrs} use:tip={'历史对话'}><History class="size-4" /></button>
+						<button {...attrs} use:tip={m.agent_hist_title()}><History class="size-4" /></button>
 					{/snippet}
 				</Popover.Trigger>
 				<Portal>
@@ -84,17 +85,17 @@
 				</Portal>
 			</Popover>
 		{/if}
-		<button class="btn-icon btn-icon-sm" aria-label="关闭 AGENT 对话" title="关闭 AGENT 对话" onclick={onClose}>
+		<button class="btn-icon btn-icon-sm" aria-label={m.agent_pane_close()} title={m.agent_pane_close()} onclick={onClose}>
 			<X class="size-4" />
 		</button>
 	</header>
 	{#if blocked}
 		<div class="text-muted p-3 text-xs">
 			{blocked === 'desktop'
-				? '这个宿主没有代理运行时。'
+				? m.agent_panel_only_desktop()
 				: blocked === 'folder'
-					? '单文件模式不支持代理。'
-					: '共享会话的访客不能运行代理。'}
+					? m.agent_panel_single_file()
+					: m.agent_panel_only_host()}
 		</div>
 	{:else}
 		<div class="min-h-0 flex-1 overflow-hidden">

@@ -33,6 +33,7 @@
 	import { floatingBarClass, hangFindBelow } from '$lib/editor/floatingBar';
 	import { menuPanelClass } from '$lib/menus/menuStyles';
 	import { CollapsingToolbar } from '$lib/pdf-view/collapsingToolbar.svelte';
+	import { m } from '$lib/paraglide/messages';
 
 	let {
 		groups,
@@ -87,8 +88,8 @@
 			<button
 				bind:this={bar.menu.button}
 				onclick={bar.menu.toggle}
-				aria-label="更多选项"
-				use:tip={'更多选项'}
+				aria-label={m.preview_toolbar_more_options()}
+				use:tip={m.preview_toolbar_more_options()}
 				aria-expanded={bar.menu.open}
 			>
 				<MoreHorizontal size={16} />

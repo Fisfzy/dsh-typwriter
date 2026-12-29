@@ -6,6 +6,8 @@
 <script lang="ts">
 	// 论文助手预设的技能 / 插件选择器：清单来自宿主（本机 DSH），搜索 + 复选。
 	// 打开时才加载一次；列表较短，不加分页。
+	import { m } from '$lib/paraglide/messages';
+
 	type Props = {
 		label: string;
 		note: string;
@@ -31,7 +33,7 @@
 		try {
 			assets = await props.load();
 		} catch (e) {
-			error = String(e ?? '读取失败');
+			error = e instanceof Error ? e.message : String(e ?? m.prefs_ai_asset_read_failed());
 		} finally {
 			loading = false;
 		}
@@ -60,18 +62,18 @@
 		</div>
 		<button type="button" class="btn btn-xs preset-tonal shrink-0 text-xs" onclick={toggleOpen}>
 			{#if assets !== null}
-				已选 {props.selected.length} / {assets.length}
+				{m.prefs_ai_asset_selected_of({ selected: props.selected.length, total: assets.length })}
 			{:else if props.selected.length}
-				已选 {props.selected.length}
+				{m.prefs_ai_asset_selected({ selected: props.selected.length })}
 			{:else}
-				选择…
+				{m.prefs_ai_asset_select()}
 			{/if}
 		</button>
 	</div>
 	{#if open}
 		<div class="pb-3">
 			{#if loading}
-				<p class="text-muted px-1 py-4 text-center text-xs">读取中…</p>
+				<p class="text-muted px-1 py-4 text-center text-xs">{m.prefs_ai_asset_loading()}</p>
 			{:else if error}
 				<p class="text-error-ink px-1 py-4 text-center text-xs">{error}</p>
 			{:else if assets !== null && assets.length === 0}
@@ -101,7 +103,7 @@
 						</label>
 					{/each}
 					{#if filtered.length === 0}
-						<p class="text-muted px-2 py-3 text-center text-xs">无匹配项</p>
+						<p class="text-muted px-2 py-3 text-center text-xs">{m.prefs_ai_asset_no_match()}</p>
 					{/if}
 				</div>
 			{/if}

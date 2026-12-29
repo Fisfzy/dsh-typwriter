@@ -8,6 +8,7 @@
 	import { updateState, updateModalOpen, startDownload, installNow } from '$lib/updates';
 	import UpdateSupportLinks from './UpdateSupportLinks.svelte';
 	import { m } from '$lib/paraglide/messages';
+	import { localizeMainError } from '$lib/i18n/mainErrorText';
 	import { PROJECT_URL } from '$lib/projectLinks';
 
 	const u = $derived(updateState.current);
@@ -109,7 +110,7 @@
 				{m.updatemodal_download_error()}
 			</p>
 			{#if u.error}
-				<p class="text-muted mb-4 text-xs break-words">{u.error}</p>
+				<p class="text-muted mb-4 text-xs break-words">{localizeMainError(u.error)}</p>
 			{/if}
 			<ModalActions
 				size="xs"

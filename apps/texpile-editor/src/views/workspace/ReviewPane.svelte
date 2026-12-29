@@ -24,6 +24,7 @@
 	} from '$lib/workspace/scm/gitStore';
 	import { workspaceRoot } from '$lib/workspace/workspaceStore';
 	import type { GitStatusEntry, GitLogEntry, GitFileChange } from '$lib/workspace/scm/git';
+	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
 		onClose: () => void;
@@ -73,11 +74,14 @@
 	}: Props = $props();
 </script>
 
-<aside class="bg-surface-50-950 border-surface-200-800 relative flex min-h-0 w-80 shrink-0 flex-col border-l" aria-label="代码修改">
+<aside
+	class="bg-surface-50-950 border-surface-200-800 relative flex min-h-0 w-80 shrink-0 flex-col border-l"
+	aria-label={m.ws_review_code_changes()}
+>
 	<header class="border-surface-200-800 flex shrink-0 items-center gap-2 border-b px-2 py-1">
-		<span class="truncate text-xs font-medium">代码修改</span>
+		<span class="truncate text-xs font-medium">{m.ws_review_code_changes()}</span>
 		<span class="flex-1"></span>
-		<button class="btn-icon btn-icon-sm" aria-label="关闭代码修改" title="关闭代码修改" onclick={onClose}>
+		<button class="btn-icon btn-icon-sm" aria-label={m.ws_review_close()} title={m.ws_review_close()} onclick={onClose}>
 			<X class="size-4" />
 		</button>
 	</header>

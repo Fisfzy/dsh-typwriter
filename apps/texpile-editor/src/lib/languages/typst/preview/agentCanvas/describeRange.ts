@@ -1,8 +1,10 @@
 // 圈选范围内源码的"内容特征"：让用户在发送前看到 agent 到底会改什么。
 // 纯文本 + 轻量 Typst 语法判断（不做完整解析）：标题层级/自动编号、正文（归属哪节）、
 // 图/表/图注、公式、代码块、列表。读不到源码时调用方退回只显示行号。
+import { m } from '$lib/paraglide/messages';
+
 export type RangeDescription = {
-	/** 如 "二级标题 1.1「结果」+ 正文" / "正文（1.1 结果 下）" / "表格" */
+	/** 如 "二级标题 1.1 \"结果\" + 正文" / "正文（1.1 结果 下）" / "表格" */
 	title: string;
 	/** 首行 / 末行源码片段（去标记，截断） */
 	firstLine: string;
@@ -22,8 +24,6 @@ type LineInfo = {
 	headingText?: string;
 	raw: string;
 };
-
-const LEVEL_NAMES = ['一级', '二级', '三级', '四级', '五级', '六级'];
 
 function stripMarkup(s: string): string {
 	return s
@@ -112,7 +112,8 @@ function classifyLines(lines: string[], numbered: boolean): LineInfo[] {
 }
 
 function headingLabel(level: number): string {
-	return (LEVEL_NAMES[level - 1] ?? '标题') + '标题';
+	if (level >= 1 && level <= 6) return m.canvas_heading_level({ n: level });
+	return m.canvas_heading_generic();
 }
 
 /** 描述 [fromLine, toLine]（1 基，含两端）范围内的内容特征 */
@@ -125,7 +126,7 @@ export function describeRange(text: string, fromLine: number, toLine: number): R
 	const slice = infos.slice(from - 1, to);
 	const nonBlank = slice.filter((x) => x.kind !== 'blank');
 
-	if (!nonBlank.length) return { title: '空白行', firstLine: '', lastLine: '' };
+	if (!nonBlank.length) return { title: m.canvas_kind_blank(), firstLine: '', lastLine: '' };
 
 	// 范围里最近的标题（可能多个：通常只算第一个）
 	const headingInRange = nonBlank.find((x) => x.kind === 'heading');
@@ -146,26 +147,26 @@ export function describeRange(text: string, fromLine: number, toLine: number): R
 	function labelFor(kind: LineKind, line?: LineInfo): string {
 		switch (kind) {
 			case 'heading':
-				if (!line) return '标题';
-				return `${headingLabel(line.level ?? 1)}${line.number ? ` ${line.number}` : ''}「${clip(line.headingText ?? '', 24)}」`;
+				if (!line) return m.canvas_heading_generic();
+				return `${headingLabel(line.level ?? 1)}${line.number ? ` ${line.number}` : ''} "${clip(line.headingText ?? '', 24)}"`;
 			case 'figure': {
 				const figText = nonBlank.map((x) => x.raw).join('\n');
-				if (/table\s*\(/.test(figText)) return '表格';
-				if (/#figure[\s\S]*caption\s*:/.test(figText)) return '图/表';
-				return '图表块';
+				if (/table\s*\(/.test(figText)) return m.canvas_kind_table();
+				if (/#figure[\s\S]*caption\s*:/.test(figText)) return m.canvas_kind_figure_table();
+				return m.canvas_kind_figure_block();
 			}
 			case 'caption':
-				return '图注';
+				return m.canvas_kind_caption();
 			case 'math':
-				return '公式';
+				return m.canvas_kind_math();
 			case 'raw':
-				return '代码块';
+				return m.canvas_kind_code();
 			case 'list':
-				return '列表项';
+				return m.canvas_kind_list();
 			case 'body':
-				return '正文';
+				return m.canvas_kind_body();
 			default:
-				return '内容';
+				return m.canvas_kind_content();
 		}
 	}
 
@@ -175,22 +176,22 @@ export function describeRange(text: string, fromLine: number, toLine: number): R
 		const others = onlyKinds.filter((k) => k !== 'heading' && k !== 'blank');
 		if (others.length) {
 			const bodyCount = counts.get('body') ?? 0;
-			if (bodyCount > 0) title += ' + 正文';
+			if (bodyCount > 0) title = m.canvas_range_plus_body({ title });
 			else title += ' + ' + labelFor(others[0]);
 		}
 	} else if (onlyKinds.every((k) => k === 'figure' || k === 'caption')) {
 		if ((counts.get('figure') ?? 0) === 0) {
-			title = '图注';
+			title = m.canvas_kind_caption();
 		} else {
 			const figText = nonBlank.map((x) => x.raw).join('\n');
-			title = /table\s*\(/.test(figText) ? '表格' : '图/表';
+			title = /table\s*\(/.test(figText) ? m.canvas_kind_table() : m.canvas_kind_figure_table();
 		}
 	} else if (onlyKinds.length === 1) {
 		if (onlyKinds[0] === 'body') {
 			const ctx = contextHeading
 				? `${contextHeading.number ? contextHeading.number + ' ' : ''}${clip(contextHeading.headingText ?? '', 16)}`
 				: '';
-			title = ctx ? `正文（${ctx} 下）` : '正文';
+			title = ctx ? m.canvas_range_body_under({ ctx }) : m.canvas_kind_body();
 		} else {
 			title = labelFor(onlyKinds[0], nonBlank[0]);
 		}

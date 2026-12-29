@@ -1,5 +1,5 @@
 // The window's side of the agent conversation (preload's texpileAcp). Absent outside the desktop app
-import type { AcpEvent, ChatInfo, PromptResult, StartResult } from './agentPanel.types';
+import type { AcpEvent, ChatInfo, ChatListResult, PromptResult, StartResult } from './agentPanel.types';
 
 export type AcpBridge = {
 	detect(): Promise<Record<string, boolean>>;
@@ -8,12 +8,15 @@ export type AcpBridge = {
 	prompt(blocks: unknown[]): Promise<PromptResult>;
 	cancel(): void;
 	answer(id: string, optionId: string | null): void;
-	setConfig(configId: string, value: string): Promise<void>;
-	chats(): Promise<ChatInfo[]>;
-	openChat(id: string): Promise<{ ok: boolean; error?: string }>;
-	/** rename a past chat (Orca's sessions: in Orca too); a bridge without it cannot */
+	setConfig(configId: string, value: string): Promise<void | { ok?: boolean; configOptions?: unknown[]; error?: string }>;
+	/** structured failure result from main; legacy array results are still accepted by the session */
+	chats(): Promise<ChatListResult | ChatInfo[]>;
+	openChat(id: string): Promise<{ ok: boolean; error?: string; chat?: string; configOptions?: unknown[] }>;
+	/** rename a chat in Typwriter's history (Orca's sessions: in Orca too, a launched one under the same name);
+	 *  a bridge without it cannot */
 	renameChat?(id: string, title: string): Promise<{ ok: boolean; error?: string }>;
-	/** drop a past chat from the list; a bridge without it cannot */
+	/** remove a chat from Typwriter's history without deleting the agent's own session (Orca cannot delete a
+	 *  chat, so there Typwriter just stops listing it) */
 	forgetChat?(id: string): Promise<{ ok: boolean; error?: string }>;
 	close(): void;
 	onEvent(cb: (event: AcpEvent) => void): () => void;

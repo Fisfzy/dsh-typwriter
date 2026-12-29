@@ -3,6 +3,7 @@
 // workspaceId 指向同一个目录，否则会话会变成"有目录、无工作区"的孤儿。
 import { fileService } from '$lib/files/service/fileService';
 import { settings } from '$lib/settings';
+import { m } from '$lib/paraglide/messages';
 
 export type AgentWorkspace = {
 	/** 实际给 Agent / DSH Workspace 用的目录（正斜杠，便于与 DSH 的 cwd 比较） */
@@ -28,12 +29,13 @@ export function agentWorkspaceSetting(): { mode: 'paper' | 'custom'; customPath:
 export async function resolveAgentWorkspace(paperRoot: string): Promise<AgentWorkspace> {
 	const paper = normalize(paperRoot);
 	const { mode, customPath } = agentWorkspaceSetting();
-	if (mode !== 'custom' || !customPath) return { path: paper, fallback: false };
+	if (mode !== 'custom') return { path: paper, fallback: false };
+	if (!customPath) return { path: paper, fallback: true, reason: m.agent_ws_custom_path_missing() };
 	try {
 		const st = await fileService.stat(customPath);
 		if (st.exists && st.isDirectory !== false) return { path: normalize(customPath), fallback: false };
-		return { path: paper, fallback: true, reason: '自定义代理工作区不存在或不是文件夹' };
+		return { path: paper, fallback: true, reason: m.main_err_workspace_missing_dir() };
 	} catch {
-		return { path: paper, fallback: true, reason: '无法访问自定义代理工作区' };
+		return { path: paper, fallback: true, reason: m.agent_ws_custom_unreadable() };
 	}
 }

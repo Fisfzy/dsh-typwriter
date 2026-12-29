@@ -2,21 +2,25 @@
 // 通道名与 electron/preload.ts 里的 ipcRenderer.invoke 通道一一对应，
 // 所以 shim 可以直接把 fn 名字透传过来。
 import { execFile, spawn } from 'node:child_process';
-import { constants, existsSync, realpathSync } from 'node:fs';
-import { access, stat } from 'node:fs/promises';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import * as fsops from './fsops.js';
 import * as agentlist from './agentlist.js';
 import * as mcplist from './mcplist.js';
 import * as wordexport from './wordexport.js';
 import * as permissions from './permissions.js';
-import { AcpHost } from './acp.js';
+import { textProposalRunner } from './textProposal.js';
 import { TinymistInstaller } from './tinymist.js';
 import { TypstProjectCompiler } from './typst-compile.js';
 import { saveFileDialog } from './dialog.js';
 import { dshHome } from './state.js';
 import { preparedPreviewHtml } from './previewPage.js';
-import { findTinymist } from './programs.js';
+import { findExecutable, findTinymist, userToolDirs } from './programs.js';
+import { SETTING_KEYS, TypstBackendController } from './backend.js';
+import { GIT_CHANNELS, createGitEngine } from './git.js';
+import { LocalHistory, historyPath, historyText } from './localHistory.js';
+import { createAcademicHandlers } from './academic-rpc.js';
 
 /** 需要"真实现"的通道→实现表；其余走桩 */
 let originHint = '';
@@ -25,7 +29,27 @@ export function setOriginHint(h) {
 	originHint = String(h ?? '');
 }
 
-export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, clearPendingLsp, previewServer, pickDirectory, logger, watcher, emit }) {
+export function createDispatch({
+	store,
+	terminals,
+	lsp,
+	acp,
+	appDir,
+	binDir,
+	clearPendingLsp,
+	previewServer,
+	pickDirectory,
+	logger,
+	watcher,
+	emit,
+	getExtraDirs,
+  // 可选：Git 围栏的允许根（不给则只认当前打开的论文目录）；本地历史的数据目录（不给则用 store 的）；
+  // 插件版本（进学术查询的 User-Agent：Typwriter/<version>，不给则是 Typwriter/0）
+  getAllowedRoots,
+  historyDir,
+  version
+}) {
+  const toolDirs = typeof getExtraDirs === 'function' ? getExtraDirs : () => userToolDirs(store?.state?.settings);
   // 选择器列出的是论文助手实际会看到的家目录：与 index.js 里 ACP 的 env() 同一规则
   const agentHome = async () => {
     const s = await store.getSettings();
@@ -35,7 +59,8 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 
   // 保存 .typ 之后把磁盘上的 PDF 重新生成：只在显式保存（保存命令 / Ctrl+S）时由前端调用，
   // 自动保存只写源码。实时预览只在内存里，磁盘上的 PDF 不会自己更新。
-  const typstCompiler = new TypstProjectCompiler({ binDir, logger, store });
+  const typstCompiler = new TypstProjectCompiler({ binDir, logger, store, getExtraDirs: toolDirs });
+	const backend = new TypstBackendController({ store, lsp, previewServer, emit, logger });
 
   // 自带 tinymist 的安装器：插件包不再随附 bin/，所以「安装」必须真的能装（issue #22）
   const tinymistProbes = new Map();
@@ -44,54 +69,28 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     emit,
     logger,
     probe: () => tinymistInfo(findTinymist(binDir, true), tinymistProbes),
-    forget: () => tinymistProbes.clear()
+    forget: () => tinymistProbes.clear(),
+    beforeRemove: () => lsp.stop()
   });
 
-  // ---- 润色（Refine）：起一个临时 ACP 会话，收完文本就关掉 ----
-  // 不用 `dsh --profile headless`：那个 profile 会被用户级 cordis.patch.yml 里失败的插件拖垮
-  // （实测 "plugin tree failed to load"）。复用已经跑通的 acp 会话最稳，也不污染面板里的对话。
-  let refineHost = null;
-
-  async function runRefine({ prompt, system } = {}) {
-    if (refineHost) return { ok: false, error: '上一次润色还在进行' };
-    const message = system ? `${system}\n\n${prompt ?? ''}` : String(prompt ?? '');
-    let text = '';
-    const host = new AcpHost(
-      (channel, payload) => {
-        if (channel !== 'acp:event') return;
-        if (payload?.type === 'update' && payload.update?.sessionUpdate === 'agent_message_chunk') {
-          const c = payload.update.content;
-          if (c?.type === 'text' && typeof c.text === 'string') text += c.text;
-        }
-      },
-      {
-        binDir,
-        command: 'dsh',
-        argsFor: () => ['--profile', 'acp'],
-        workspace: () => store.state?.activeRoot || null
-      }
-    );
-    refineHost = host;
-    try {
-      const st = await host.start();
-      if (!st.ok) return { ok: false, error: 'DSH 未能启动（检查 dsh 是否在 PATH）' };
-      const r = await host.prompt([{ type: 'text', text: message }]);
-      if (!r.ok) return { ok: false, error: r.error || '润色失败' };
-      const out = text.trim();
-      return out ? { ok: true, text: out } : { ok: false, error: 'DSH 没有返回内容' };
-    } catch (e) {
-      return { ok: false, error: String(e?.message || e) };
-    } finally {
-      host.close();
-      refineHost = null;
-    }
-  }
+  const textProposals = textProposalRunner(binDir);
 
   const handlers = {
     // ---- 设置 / 启动 ----
     'settings:get': () => store.getSettings(),
     'settings:set': (partial) => store.setSettings(partial),
-    'settings:replace': (full) => store.save({ settings: full || {} }).then(() => undefined),
+		'settings:replace': async (full) => {
+			const current = await store.getSettings();
+			const preserved = Object.fromEntries(
+				Object.values(SETTING_KEYS)
+					.filter((key) => key in current)
+					.map((key) => [key, current[key]])
+			);
+			await store.save({ settings: { ...(full || {}), ...preserved } });
+		},
+		'typst:backend:getSettings': () => backend.getSettings(),
+		'typst:backend:setSettings': (partial) => backend.updateSettings(partial),
+		'typst:backend:visibility': (visible) => backend.setVisible(visible),
     'window:bootstrap': async () => ({
       open: (await store.getActiveRoot()) ? { kind: 'folder', path: await store.getActiveRoot() } : null,
       settings: await store.getSettings()
@@ -156,7 +155,10 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
           child = spawn('open', ['-R', target], { detached: true, stdio: 'ignore' });
         } else {
           const absolute = resolve(target);
-          const isDirectory = await stat(absolute).then((s) => s.isDirectory(), () => false);
+					const isDirectory = await stat(absolute).then(
+						(s) => s.isDirectory(),
+						() => false
+					);
           child = spawn('xdg-open', [isDirectory ? absolute : dirname(absolute)], { detached: true, stdio: 'ignore' });
         }
         await new Promise((resolve, reject) => {
@@ -197,16 +199,25 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // ---- 终端（= 编译通道） ----
     'terminal:available': () => terminals.available(),
     'terminal:spawn': (opts) => terminals.spawn(opts),
-    'terminal:input': (opts) => { terminals.input(opts); return { ok: true }; },
-    'terminal:resize': (opts) => { terminals.resize(opts); return { ok: true }; },
+		'terminal:input': (opts) => {
+			terminals.input(opts);
+			return { ok: true };
+		},
+		'terminal:resize': (opts) => {
+			terminals.resize(opts);
+			return { ok: true };
+		},
     'terminal:interrupt': (opts) => terminals.interrupt(opts),
-    'terminal:kill': (opts) => { terminals.kill(opts); return { ok: true }; },
+		'terminal:kill': (opts) => {
+			terminals.kill(opts);
+			return { ok: true };
+		},
 
     // ---- Typst 工具链 ----
     // 形状必须与 Texpile 的 TinymistInfo 完全一致：{command, version, typstVersion, source}。
     // 少 version 时 Preferences 会把内置 tinymist 判成「无法运行」，typstVersion/source
     // 缺了则详情行显示 "null (Typst undefined, ...)"——这也是"连不上 tinymist"观感的一部分。
-    'typst:resolve': () => tinymistInfo(findTinymist(binDir), tinymistProbes),
+    'typst:resolve': () => tinymistInfo(findTinymist(binDir, false, toolDirs()), tinymistProbes),
     // 形状见 app.d.ts 的 ManagedTinymistStatus：{pinned, supported, installed, step}
     'typst:tinymist:status': () => tinymist.status(),
     // 插件包不带 bin/（见 tinymist.js 的头注），这里是真的下载安装：进度走 SSE
@@ -223,7 +234,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // 返回类型必须对齐 Texpile：probeToolchain → ToolProbe[]，distros → ToolDistro[]，
     // dirForms → 单个对象。以前这些通道返回 null，toolchainProbe.run() 会把 probes 置成
     // null，Preferences 一渲染就 TypeError——观感上就是"工具链/ tinymist 连不上"。
-    'toolchain:probe': (opts) => probeTools(binDir, !!(opts && opts.refresh)),
+    'toolchain:probe': (opts) => probeTools(binDir, !!(opts && opts.refresh), toolDirs()),
     'toolchain:distros': () => [],
     'toolchain:dirForms': (entry) => dirForms(entry),
 
@@ -238,12 +249,23 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     },
 
     // ---- tinymist LSP：补全/诊断/悬停，以及预览（点击跳转靠它） ----
-    'typst:lsp:start': (root) => {
+		'typst:lsp:start': async (root) => {
+			const settings = await backend.getSettings();
+			if (!settings.enabled) return { ok: false, error: 'Typst backend is disabled', settings };
       if (typeof clearPendingLsp === 'function') clearPendingLsp();
-      return lsp.start(root);
+			const result = lsp.start(root);
+			return { ...result, settings: { enabled: settings.enabled, autoSleep: settings.autoSleep } };
+		},
+		'typst:lsp:send': (json) => {
+			backend.noteActivity();
+			if (store.state?.settings?.typstBackendEnabled !== false) lsp.send(json);
+			return null;
+		},
+		'typst:lsp:stop': () => {
+			lsp.stop();
+			previewServer?.close();
+			return null;
     },
-    'typst:lsp:send': (json) => { lsp.send(json); return null; },
-    'typst:lsp:stop': () => { lsp.stop(); return null; },
 
 	// ---- Typst 实时预览 ----
 	// 预览页从本机 loopback http 原点提供（previewServer.js）。原因只有一个：tinymist 的
@@ -251,6 +273,7 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
 	// http://127.0.0.1 / http://localhost 上的页面。DSH 桌面端的页面原点是 dsh-app://app，
 	// 同源提供会被 tinymist 直接断开（1006）→ 界面报「预览页面无法连接到 tinymist」。
 	'typst:preview:prepare': async (opts = {}) => {
+			if (!(await backend.getSettings()).enabled) return { ok: false, error: 'Typst backend is disabled' };
 		const host = opts && typeof opts.host === 'string' ? opts.host : null;
 		if (!host) return { ok: false, error: 'missing preview host' };
 		if (!/^127\.0\.0\.1:\d+$/.test(host)) return { ok: false, error: 'refusing a non-loopback preview host' };
@@ -323,12 +346,21 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
       }
     },
     'acp:prompt': (blocks) => acp.prompt(blocks),
-    'acp:cancel': () => { acp.cancel(); return null; },
-    'acp:answer': (body) => { acp.answer(body?.id, body?.optionId ?? null); return null; },
+		'acp:cancel': () => {
+			acp.cancel();
+			return null;
+		},
+		'acp:answer': (body) => {
+			acp.answer(body?.id, body?.optionId ?? null);
+			return null;
+		},
     'acp:config': (body) => acp.setConfig(body?.configId, body?.value),
     'acp:chats': () => acp.chats(),
     'acp:openChat': (id) => acp.openChat(id),
-    'acp:close': () => { acp.close(); return null; },
+		'acp:close': () => {
+			acp.close();
+			return null;
+		},
     // 润色用的命令行 agent：DSH 走 `--profile headless`（一句话任务、文本输出）
     'agent:detect': () => ({ claude: false, codex: false, agy: false, dsh: true }),
     // 预设选择器的数据源：读本机 DSH 的技能 / 插件
@@ -357,32 +389,101 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     // AGENT 会话权限预设（面板下拉；写 profile patch 的 defaultPreset，新对话生效）
     'agent:permissionGet': async () => permissions.permissionGet(dshHome()),
     'agent:permissionSet': async (preset) => permissions.permissionSet(dshHome(), preset),
-    'agent:run': (body) => runRefine(body || {}),
-    'agent:cancel': () => {
-      if (refineHost) {
-        refineHost.close();
-        refineHost = null;
-      }
-      return null;
-    },
-
-    // ---- Git：明确不支持，让面板降级而不是报错 ----
-    'git:status': () => ({ ok: false, reason: 'not-a-repo' }),
-    'git:show': () => ({ ok: false, error: 'unsupported' }),
-    'git:identity': () => ({ ok: true, name: null, email: null }),
+    'agent:run': (body) => textProposals.run(body || {}),
+    'agent:cancel': (id) => textProposals.cancel(id),
 
     // ---- 更新：不支持 ----
     'update:check': () => ({ status: 'unsupported' })
   };
 
+  // ---- Git：沙箱引擎替换掉上游的桩 ----
+  // 每个根目录与文件参数都在引擎里限制到允许根内（越界即 EACCES，与 fs:* 一致）；分支名 / 版本号 /
+  // 远端名先校验再进 argv。允许根 = 调用方给的（index.js 的 claimedRoots）+ 当前打开的论文目录。
+  const gitAllowedRoots = async () => {
+    const roots = typeof getAllowedRoots === 'function' ? await getAllowedRoots() : [];
+    const active = store ? await store.getActiveRoot() : null;
+    return [...new Set([...(Array.isArray(roots) ? roots : []), ...(active ? [active] : [])])];
+  };
+  const git = createGitEngine({ allowedRoots: gitAllowedRoots });
+  for (const [channel, method] of Object.entries(GIT_CHANNELS)) {
+    handlers[channel] = (...args) => git[method](...args);
+  }
+  // 克隆是唯一边跑边报进度、且能被停下的 git 调用：进度走同一条 SSE（面板用 onGitCloneProgress 订阅）。
+  // 目标文件夹的父目录与其它根参数一样被围栏：克隆会在磁盘上写一整棵目录树
+  handlers['git:clone'] = (url, parent, name, opts) =>
+    git.gitClone(
+      url,
+      parent,
+      name,
+      opts && typeof opts === 'object' ? opts : {},
+      (p) => emit?.('git:cloneProgress', p)
+    );
+
+  // ---- 本地历史：按 VS Code 的方式放在插件自己的数据目录，不在项目里 ----
+  const historyHome = historyDir || join(store?.root || join(dshHome(), 'typwriter'), 'history');
+  let historyStore = null;
+  const history = () => (historyStore ??= new LocalHistory(historyHome));
+  // 偏好设置里关掉「保留本地历史」后窗口还会问；重命名的条目是在这里写的，不是窗口
+  const historyRecording = async () => (store ? (await store.getSettings()).localHistory : undefined) !== false;
+  handlers['history:add'] = async (p, content, source) =>
+    (await historyRecording()) ? history().add(historyPath(p), historyText(content), source === undefined ? undefined : historyText(source, 200)) : null;
+  handlers['history:list'] = (p) => history().list(historyPath(p));
+  handlers['history:read'] = (p, id) => history().read(historyPath(p), historyText(id, 64));
+  handlers['history:remove'] = (p, id) => history().remove(historyPath(p), historyText(id, 64));
+  handlers['history:rename'] = (p, id, label) => history().rename(historyPath(p), historyText(id, 64), historyText(label, 200));
+  handlers['history:removeAll'] = () => history().removeAll();
+  // 项目里有历史的文件，以及每个文件是否还在
+  handlers['history:all'] = async (root) =>
+    (await history().all(historyPath(root))).map((f) => ({ ...f, exists: existsSync(f.resource) }));
+  // 条目无论如何都跟着走：关掉时留下的不能被一次重命名困住
+  handlers['history:move'] = async (from, to) => history().move(historyPath(from), historyPath(to), await historyRecording());
+  handlers['history:usage'] = () => history().usage();
+  // 按时间与总量上限修剪：启动一分钟后一次，而不是每次保存；之后开着的窗口每天一次
+  const pruneHistory = () => void history().prune().catch(() => {});
+  const pruneSoon = setTimeout(pruneHistory, 60_000);
+  pruneSoon.unref?.();
+  const pruneDaily = setInterval(pruneHistory, 24 * 60 * 60_000);
+  pruneDaily.unref?.();
+
+  // ---- 学术写作：Zotero（Better BibTeX）、DOI / ISBN / PMID 查询、模板（用户存档 + Typst Universe 画廊）----
+  // 模板存在插件自己的数据目录（store.root，与本地历史同一个家；没有 store 时退回 $DSH_HOME/typwriter）。
+  // root 的围栏与 Git 共用上面那份允许根：每次调用现取，用户换了论文目录后新目录立刻放行、旧目录立刻收回。
+  // 画廊按本机 tinymist 的 Typst 版本过滤需要更新编译器的模板（探测结果与 typst:resolve 共用缓存；
+  // 没装 tinymist 或探测不到时不过滤）。
+  const academic = createAcademicHandlers({
+    dataDir: store?.root || join(dshHome(), 'typwriter'),
+    allowedRoots: gitAllowedRoots,
+    logger,
+    version,
+    getTypstVersion: async () =>
+      (await tinymistInfo(findTinymist(binDir, false, toolDirs()), tinymistProbes))?.typstVersion ?? null
+  });
+  Object.assign(handlers, academic);
+
   // 无害桩：只要返回 ok / null，渲染端就会静默跳过
   const SILENT = new Set([
-    'window:appearance', 'window:close', 'window:close-decision', 'window:cursorScreenPoint',
-    'window:glassWorks', 'window:isMaximized', 'window:menu-state', 'window:minimize',
-    'window:new', 'window:openFolderNew', 'window:overlay', 'window:reload-workspace',
-    'window:setGlass', 'window:setZoom', 'window:toggle-devtools', 'window:toggleMaximize',
-    'startup:mainStats', 'toolchain:texBib', 'mcp:status', 'mcp:setEnabled', 'mcp:publishState',
-    'acp:detect', 'zotero:probe', 'doi:search', 'templates:universeIndex'
+		'window:appearance',
+		'window:close',
+		'window:close-decision',
+		'window:cursorScreenPoint',
+		'window:glassWorks',
+		'window:isMaximized',
+		'window:menu-state',
+		'window:minimize',
+		'window:new',
+		'window:openFolderNew',
+		'window:overlay',
+		'window:reload-workspace',
+		'window:setGlass',
+		'window:setZoom',
+		'window:toggle-devtools',
+		'window:toggleMaximize',
+		'startup:mainStats',
+		'toolchain:texBib',
+		'mcp:status',
+		'mcp:setEnabled',
+		'mcp:publishState',
+		'acp:detect'
   ]);
 
   async function call(fn, args) {
@@ -396,7 +497,19 @@ export function createDispatch({ store, terminals, lsp, acp, appDir, binDir, cle
     throw new Error(`typwriter: 未实现的通道 ${fn}`);
   }
 
-  return { call, handlers, SILENT };
+  return {
+    call,
+    handlers,
+    SILENT,
+    typstCompiler,
+    git,
+    dispose: () => {
+      clearTimeout(pruneSoon);
+      clearInterval(pruneDaily);
+      git.gitCancelClone();
+      backend.dispose();
+    }
+  };
 }
 
 /** tinymist --version 只跑一次：结果缓存，`source` 是 Texpile 的 TinymistInfo 契约字段。
@@ -413,10 +526,7 @@ function tinymistInfo(program, probes) {
     } catch {
       return null;
     }
-    const version =
-      /Build Git Describe:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ??
-      /^\s*tinymist\s+v?([0-9][^\s]*)/im.exec(out)?.[1] ??
-      null;
+		const version = /Build Git Describe:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ?? /^\s*tinymist\s+v?([0-9][^\s]*)/im.exec(out)?.[1] ?? null;
     const typstVersion = /Typst Version:\s*v?([0-9][^\s]*)/i.exec(out)?.[1] ?? null;
     return {
       command,
@@ -438,50 +548,19 @@ function runVersion(command) {
   });
 }
 
-/** PATH 目录 + 插件 bin 目录，按"先插件 bin 后 PATH"的优先级排列 */
-function searchDirs(binDir) {
-  const out = [];
-  if (binDir) out.push(binDir);
-  for (const dir of String(process.env.PATH || process.env.Path || '').split(delimiter)) {
-    if (dir) out.push(dir);
-  }
-  return out;
-}
-
-async function isToolFile(p) {
-  try {
-    if (!(await stat(p)).isFile()) return false;
-    if (process.platform !== 'win32') await access(p, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** 在 PATH 附近找一个可执行文件，返回绝对路径（找不到 null）。目录按顺序、目录内并行，不阻塞事件循环 */
-async function whichProgram(name, binDir) {
-  const exts = process.platform === 'win32' ? [`.exe`, `.cmd`, `.bat`, ''] : [''];
-  for (const dir of searchDirs(binDir)) {
-    const hits = await Promise.all(exts.map((ext) => isToolFile(join(dir, name + ext))));
-    const at = hits.indexOf(true);
-    if (at >= 0) return join(dir, name + exts[at]);
-  }
-  return null;
-}
-
 /** Preferences 里逐行显示的探测结果；tinymist 单独走 typst:resolve，这里不重复。
  *  每次进面板都会问一遍，结果缓存十分钟；`refresh` 强制重探。 */
 const PROBE_TOOLS = ['latexmk', 'pdflatex', 'lualatex', 'xelatex', 'biber', 'bibtex', 'latexindent', 'synctex', 'git'];
 const PROBE_TTL_MS = 10 * 60_000;
 let probeCache = { key: '', at: 0, value: null };
 
-async function probeTools(binDir, refresh = false) {
-  const key = String(binDir || '');
+async function probeTools(binDir, refresh = false, extraDirs = []) {
+  const key = JSON.stringify([String(binDir || ''), extraDirs]);
   const cached = probeCache.key === key && probeCache.value && Date.now() - probeCache.at < PROBE_TTL_MS ? probeCache.value : null;
   if (cached && !refresh) return cached;
   const value = await Promise.all(
     PROBE_TOOLS.map(async (id) => {
-      const command = await whichProgram(id, binDir);
+      const command = findExecutable(id, { binDir, extraDirs });
       return command
         ? { id, found: true, command, detail: command }
         : { id, found: false, command: id };

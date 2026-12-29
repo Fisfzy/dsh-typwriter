@@ -3,6 +3,7 @@
 // 这样 Texpile 的 Tailwind/全局 CSS 不会污染 DSH 主题，也不需要跨框架桥接。
 const React = require('react');
 import { createResidentFrame } from './residentFrame.js';
+import { TypwriterSettings } from './settings.js';
 
 const KEY = 'typwriter';
 // 带 #/workspace：直接落到工作区，不在启动屏停留
@@ -32,6 +33,41 @@ function getResident(anchor) {
   if (resident) return resident;
   resident = createResidentFrame({ src: SRC, title: 'Typwriter', anchor });
   return resident;
+}
+
+function destroyResident() {
+	resident?.destroy();
+	resident = null;
+}
+
+function syncResidentPreference() {
+	fetch('/typwriter/api/rpc', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		credentials: 'same-origin',
+		body: JSON.stringify({ fn: 'typst:backend:getSettings', args: [] })
+	})
+		.then((res) => res.json())
+		.then((result) => {
+			const enabled = result?.value?.residentPageEnabled;
+			if (!result?.ok || typeof enabled !== 'boolean') return;
+			try {
+				if (enabled) localStorage.removeItem(KEEP_ALIVE_KEY);
+				else localStorage.setItem(KEEP_ALIVE_KEY, 'off');
+			} catch {
+				/* the host setting remains authoritative */
+			}
+			window.dispatchEvent(new CustomEvent('typwriter:resident-mode', { detail: enabled }));
+		})
+		.catch((error) => {
+			console.warn('[typwriter] failed to sync resident preference', error);
+		});
+}
+
+if (typeof window !== 'undefined') {
+	window.addEventListener('typwriter:resident-mode', (event) => {
+		if (!event.detail) destroyResident();
+	});
 }
 
 /** 面板激活：登记占位块并把 iframe 覆盖上去；返回的函数在面板卸载时调用（只隐藏，不销毁） */
@@ -91,16 +127,43 @@ function Icon({ size }) {
 
 function TypwriterPage() {
   const anchor = React.useRef(null);
-  // 首次渲染就定下来：会话期间切换开关不会让组件的输出类型突变
-  const [residentMode] = React.useState(keepAlive);
+	const directFrame = React.useRef(null);
+	const [residentMode, setResidentMode] = React.useState(keepAlive);
+	React.useEffect(() => {
+		const onMode = (event) => setResidentMode(!!event.detail);
+		window.addEventListener('typwriter:resident-mode', onMode);
+		return () => window.removeEventListener('typwriter:resident-mode', onMode);
+	}, []);
   React.useEffect(() => {
+		if (!residentMode) {
+			destroyResident();
+			const frame = directFrame.current;
+			const announceVisible = () => {
+				try {
+					frame?.contentWindow?.postMessage({ type: 'typwriter:host-visible' }, window.location.origin);
+				} catch {
+					/* cross-origin or already unloaded */
+				}
+			};
+			frame?.addEventListener('load', announceVisible);
+			announceVisible();
+			return () => {
+				frame?.removeEventListener('load', announceVisible);
+				try {
+					frame?.contentWindow?.postMessage({ type: 'typwriter:host-hidden' }, window.location.origin);
+				} catch {
+					/* cross-origin or already unloaded */
+				}
+			};
+		}
     const node = anchor.current;
     if (!node) return undefined;
     return attach(node);
-  }, []);
+	}, [residentMode]);
   if (!residentMode) {
     // 关闭常驻时的旧行为：iframe 就是组件本身，随面板卸载销毁
     return React.createElement('iframe', {
+			ref: directFrame,
       src: SRC,
       title: 'Typwriter',
       style: { width: '100%', height: '100%', border: '0', display: 'block', background: 'transparent' },
@@ -114,13 +177,12 @@ function TypwriterPage() {
 export const inject = ['slots'];
 
 export function apply(ctx) {
-  ctx.slots.inject('main', () =>
-    ctx.slots.register({ name: 'main', key: KEY }, TypwriterPage)
-  );
+	ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: KEY }, TypwriterPage));
   ctx.slots.inject('sidebar.panellist', () =>
-    ctx.slots.register(
-      { name: 'sidebar.panellist', id: KEY, order: 6, label: () => 'Typst 写作台' },
-      Icon
-    )
+		ctx.slots.register({ name: 'sidebar.panellist', id: KEY, order: 6, label: () => 'Typst 写作台' }, Icon)
+	);
+	ctx.slots.inject('settings.section', () =>
+		ctx.slots.register({ name: 'settings.section', id: KEY, order: 60, label: () => 'Typwriter' }, TypwriterSettings)
   );
+	syncResidentPreference();
 }

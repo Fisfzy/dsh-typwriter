@@ -7,6 +7,7 @@
 	import PageField from '$lib/preview/zoom/PageField.svelte';
 	import ColorVisionMenu from '$lib/preview/colorVision/ColorVisionMenu.svelte';
 	import InvertColorsItem from '$lib/preview/invertColors/InvertColorsItem.svelte';
+	import { m } from '$lib/paraglide/messages';
 
 	import type { Snippet } from 'svelte';
 
@@ -45,31 +46,36 @@
 </script>
 
 {#snippet page()}
-	<PageField page={ctx.state.currentPage} total={ctx.state.totalPages} label="Current page" ongo={(n) => ctx.actions.goToPage(n)} />
+	<PageField
+		page={ctx.state.currentPage}
+		total={ctx.state.totalPages}
+		label={m.draft_toolbar_page_aria()}
+		ongo={(n) => ctx.actions.goToPage(n)}
+	/>
 	<button
 		onclick={() => ctx.actions.goToPage(ctx.state.currentPage - 1)}
 		disabled={ctx.state.currentPage <= 1}
-		aria-label="上一页"
-		use:tip={'上一页'}
+		aria-label={m.pdf_toolbar_prev_page()}
+		use:tip={m.pdf_toolbar_prev_page()}
 	>
 		<ChevronUp size={16} />
 	</button>
 	<button
 		onclick={() => ctx.actions.goToPage(ctx.state.currentPage + 1)}
 		disabled={ctx.state.currentPage >= ctx.state.totalPages}
-		aria-label="下一页"
-		use:tip={'下一页'}
+		aria-label={m.pdf_toolbar_next_page()}
+		use:tip={m.pdf_toolbar_next_page()}
 	>
 		<ChevronDown size={16} />
 	</button>
 {/snippet}
 
 {#snippet zoom()}
-	<button onclick={() => ctx.actions.zoomOut()} aria-label="缩小" use:tip={'缩小'}>
+	<button onclick={() => ctx.actions.zoomOut()} aria-label={m.draft_toolbar_zoom_out()} use:tip={m.draft_toolbar_zoom_out()}>
 		<ZoomOut size={16} />
 	</button>
 	<PdfZoomMenu />
-	<button onclick={() => ctx.actions.zoomIn()} aria-label="放大" use:tip={'放大'}>
+	<button onclick={() => ctx.actions.zoomIn()} aria-label={m.draft_toolbar_zoom_in()} use:tip={m.draft_toolbar_zoom_in()}>
 		<ZoomIn size={16} />
 	</button>
 {/snippet}
@@ -86,16 +92,21 @@
 
 <!-- pinned: one switch for the find bar, on the bar at every width -->
 {#snippet search()}
-	<button aria-pressed={findOpen} onclick={() => onToggleFind?.()} aria-label="查找" use:tip={'查找'}>
+	<button aria-pressed={findOpen} onclick={() => onToggleFind?.()} aria-label={m.find_placeholder()} use:tip={m.find_placeholder()}>
 		<Search size={16} />
 	</button>
 {/snippet}
 
 <!-- these live in the "..." at every width, where they draw as named rows -->
 {#snippet rotate(place: PreviewToolbarPlace)}
-	<button class:menu-item={place === 'menu'} onclick={() => ctx.actions.rotateClockwise()} aria-label="顺时针旋转" use:tip={'顺时针旋转'}>
+	<button
+		class:menu-item={place === 'menu'}
+		onclick={() => ctx.actions.rotateClockwise()}
+		aria-label={m.pdf_toolbar_rotate()}
+		use:tip={m.pdf_toolbar_rotate()}
+	>
 		<RotateCw size={16} />
-		{#if place === 'menu'}Rotate{/if}
+		{#if place === 'menu'}{m.pdf_toolbar_rotate()}{/if}
 	</button>
 {/snippet}
 
@@ -104,20 +115,25 @@
 		class:menu-item={place === 'menu'}
 		onclick={() => ctx.actions.enterPresentationMode()}
 		disabled={inPopout}
-		aria-label="演示模式"
-		use:tip={inPopout ? 'Presentation mode is not available in a separate window' : 'Presentation mode'}
+		aria-label={m.pdf_toolbar_present()}
+		use:tip={inPopout ? m.pdf_toolbar_present_unavailable() : m.pdf_toolbar_present()}
 	>
 		<Presentation size={16} />
-		{#if place === 'menu'}Presentation{/if}
+		{#if place === 'menu'}{m.pdf_toolbar_present()}{/if}
 	</button>
 {/snippet}
 
 <!-- "Save", not "Download": the PDF is already on this machine (or in memory for a guest), so this
      writes a copy wherever the user picks. -->
 {#snippet save(place: PreviewToolbarPlace)}
-	<button class:menu-item={place === 'menu'} onclick={() => ctx.actions.savePdf()} aria-label="保存 PDF" use:tip={'保存 PDF'}>
+	<button
+		class:menu-item={place === 'menu'}
+		onclick={() => ctx.actions.savePdf()}
+		aria-label={m.draft_toolbar_save_pdf()}
+		use:tip={m.draft_toolbar_save_pdf()}
+	>
 		<Save size={16} />
-		{#if place === 'menu'}Save PDF{/if}
+		{#if place === 'menu'}{m.draft_toolbar_save_pdf()}{/if}
 	</button>
 {/snippet}
 

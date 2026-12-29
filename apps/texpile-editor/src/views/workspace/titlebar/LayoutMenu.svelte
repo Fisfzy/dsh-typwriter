@@ -38,7 +38,7 @@
 	const SHAPES: { layout: EditorLayout; icon: Component; label: () => string }[] = [
 		{ layout: 'one', icon: Square, label: m.groups_layout_one },
 		{ layout: 'columns', icon: Columns2, label: m.groups_layout_columns },
-		{ layout: 'columns3', icon: Columns3, label: () => '横向三栏' },
+		{ layout: 'columns3', icon: Columns3, label: m.groups_layout_columns3 },
 		{ layout: 'rows', icon: Rows2, label: m.groups_layout_rows },
 		{ layout: 'grid', icon: Grid2x2, label: m.groups_layout_grid }
 	];

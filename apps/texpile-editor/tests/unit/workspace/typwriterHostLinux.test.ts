@@ -118,6 +118,31 @@ describe.skipIf(process.platform !== 'linux')('Typwriter host on Linux', () => {
 	});
 });
 
+describe('Typwriter ACP model selection', () => {
+	it('sets a model value from grouped provider options', async () => {
+		const acp = new AcpHost(vi.fn());
+		acp.sessionId = 'session-1';
+		acp.configOptions = [
+			{
+				id: 'model',
+				name: 'Model',
+				options: [
+					{
+						group: 'deepseek-official',
+						name: 'DeepSeek API',
+						options: [{ name: 'DeepSeek-V4.1-Flash', value: '["deepseek-official","deepseek-flash"]' }]
+					}
+				]
+			}
+		];
+		const setConfig = vi.fn(async () => true);
+		acp.setConfig = setConfig;
+
+		await expect(acp.setModel({ provider: 'deepseek-official', model: 'deepseek-flash' })).resolves.toBe(true);
+		expect(setConfig).toHaveBeenCalledExactlyOnceWith('model', '["deepseek-official","deepseek-flash"]');
+	});
+});
+
 it.each([
 	['linux', 'x64', 'x86_64-unknown-linux-musl', '.tar.xz'],
 	['linux', 'arm64', 'aarch64-unknown-linux-musl', '.tar.xz'],

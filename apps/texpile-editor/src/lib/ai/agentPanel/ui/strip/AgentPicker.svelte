@@ -65,7 +65,7 @@
 	disabled={props.disabled}
 	use:tip={m.agent_panel_new_chat()}
 	aria-label={m.agent_panel_new_chat()}
-	onclick={() => void restartAgentSession()}
+	onclick={() => void restartAgentSession(undefined, { fresh: true })}
 >
 	<Plus class="size-3.5" />
 </button>

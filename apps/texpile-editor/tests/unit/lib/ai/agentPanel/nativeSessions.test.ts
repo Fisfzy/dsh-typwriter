@@ -75,20 +75,47 @@ it('falls back to the newest chat when the pinned one is gone, and a fresh start
 	bridge.close();
 });
 
+/** the chat list as the session reads it: a structured result since 1.10, an error when the host gave none */
+async function chatsOf(bridge: Awaited<ReturnType<typeof reload>>): Promise<Array<{ id: string; title: string | null }>> {
+	const r = await bridge.chats();
+	if (!Array.isArray(r)) {
+		expect(r.ok).toBe(true);
+		return r.ok ? r.chats : [];
+	}
+	return r;
+}
+
 it("lists this paper's chats with the agent and model each runs, and renames or drops them", async () => {
 	const bridge = await reload();
 	await bridge.start({ cwd: '/paper' });
-	const chats = await bridge.chats();
+	// Orca's host lists Typwriter's conversations only, none marked in this page's storage yet: all of them show
+	const chats = await chatsOf(bridge);
 	expect(chats.map((c) => c.id)).toEqual(['chat-new', 'chat-old']);
 	expect(chats[1]).toMatchObject({ title: 'older', agent: 'antigravity', model: 'gemini-x', reasoningEffort: 'medium', launched: true });
 
 	expect(await bridge.renameChat!('chat-old', '  Methods pass ')).toEqual({ ok: true });
 	expect(gateway.renameSession).toHaveBeenCalledWith('chat-old', 'Methods pass');
-	expect((await bridge.chats()).find((c) => c.id === 'chat-old')?.title).toBe('Methods pass');
+	expect((await chatsOf(bridge)).find((c) => c.id === 'chat-old')?.title).toBe('Methods pass');
 
 	expect(await bridge.forgetChat!('chat-old')).toEqual({ ok: true });
 	expect(gateway.forgetSession).toHaveBeenCalledWith('chat-old');
+	// the one open is never dropped, and a refusal by the host is passed on as it was given
+	expect(await bridge.forgetChat!('chat-new')).toMatchObject({ ok: false });
+	expect(gateway.forgetSession).toHaveBeenCalledTimes(1);
 	gateway.renameSession.mockResolvedValueOnce({ ok: false, error: 'Unknown conversation' } as never);
 	expect(await bridge.renameChat!('nope', 'x')).toEqual({ ok: false, error: 'Unknown conversation' });
+	bridge.close();
+});
+
+it("keeps DSH's rule where the host lists every chat in the folder: only the ones Typwriter opened show", async () => {
+	// no `launched` on the items: DSH's list, where Typwriter's own mark is what keeps the others out
+	list = [
+		{ sessionId: 'mine', updatedAt: 20, cwd: '/paper', blank: false },
+		{ sessionId: 'someone-elses', updatedAt: 10, cwd: '/paper', blank: false }
+	];
+	const bridge = await reload();
+	await bridge.start({ cwd: '/paper' });
+	expect((await chatsOf(bridge)).map((c) => c.id)).toEqual(['mine']);
+	expect(JSON.parse(localStorage.getItem('texpile:agent-session-metadata')!)).toMatchObject({ mine: { typwriter: true } });
 	bridge.close();
 });

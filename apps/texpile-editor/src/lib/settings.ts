@@ -10,6 +10,8 @@
 import { browser } from '$lib/runtime';
 import { box } from '$lib/runes/box.svelte';
 import { setLocale as setParaglideLocale } from '$lib/paraglide/runtime';
+import { m } from '$lib/paraglide/messages';
+import { localizeMainError } from '$lib/i18n/mainErrorText';
 import { migrateSettingsObject } from '$lib/migration/settings';
 import type { EnglishVariant } from '$lib/editor/spellcheck/config/grammarRules';
 import type { SpellLanguage } from '$lib/editor/spellcheck/languages/spellLanguages';
@@ -102,6 +104,8 @@ export type AppSettings = {
 	aiAgentCommand: string;
 	/** each preset agent's --model for Refine, one of the ids it lists; missing or '' = its own default */
 	aiAgentModels: Record<string, string>;
+	/** model used only for independent, review-before-write Typst selection edits; null follows DSH's default */
+	selectionEditModel: { provider: string; model: string } | null;
 	/** the agent the dock's Agent tab talks to over ACP, of those it offers; '' until one is picked. Main reads it, see
 	 *  electron/src/ai/acp */
 	agentPanel: '' | 'codex' | 'claude' | 'opencode' | 'copilot' | 'gemini' | 'dsh' | 'custom';
@@ -167,6 +171,7 @@ const DEFAULTS: AppSettings = {
 	refineAgents: null,
 	aiAgentCommand: '',
 	aiAgentModels: {},
+	selectionEditModel: null,
 	agentPanel: '',
 	agentPanelAgents: null,
 	agentPanelCommand: '',
@@ -295,14 +300,23 @@ export async function updateSettingsSettled(partial: Partial<AppSettings>): Prom
  * Applied optimistically so the switch responds, and rolled back if main could not bind the port.
  */
 export async function setMcpEnabled(enabled: boolean): Promise<void> {
-	const api = (window as unknown as { texpileNative?: { mcpSetEnabled?: (v: boolean) => Promise<unknown> } }).texpileNative;
+	const api = (
+		window as unknown as {
+			texpileNative?: { mcpSetEnabled?: (v: boolean) => Promise<{ enabled?: boolean; error?: string | null } | void> };
+		}
+	).texpileNative;
+	if (!api?.mcpSetEnabled) throw new Error(m.settings_mcp_toggle_unsupported());
 	const before = settings.current.mcpEnabled;
 	settings.current = { ...settings.current, mcpEnabled: enabled };
 	try {
-		await api?.mcpSetEnabled?.(enabled);
+		const r = await api.mcpSetEnabled(enabled);
+		if (r && typeof r === 'object' && typeof r.enabled === 'boolean' && r.enabled !== enabled) {
+			const state = r.enabled ? m.settings_mcp_state_on() : m.settings_mcp_state_off();
+			throw new Error(localizeMainError(r.error, m.settings_mcp_toggle_mismatch({ state })));
+		}
 	} catch (e) {
-		console.error('Failed to change AI assistant access:', e);
 		settings.current = { ...settings.current, mcpEnabled: before };
+		throw e;
 	}
 }
 

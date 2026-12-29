@@ -18,8 +18,8 @@ function makeFakeHost(initialRect = { left: 260, top: 0, width: 1000, height: 80
 		src = '';
 		title = '';
 		contentWindow = {
-			postMessage(msg: unknown) {
-				posted.push(msg);
+			postMessage(msg: unknown, origin?: string) {
+				posted.push({ msg, origin });
 			}
 		};
 		constructor(tag: string) {
@@ -137,6 +137,7 @@ describe('createResidentFrame', () => {
 		expect(ctl.state.clip.style.display).toBe('block');
 		expect(ctl.state.clip.style.left).toBe('260px');
 		expect(ctl.state.clip.style.width).toBe('1000px');
+		expect(host.posted).toEqual([{ msg: { type: 'typwriter:host-visible' }, origin: 'http://127.0.0.1:4410' }]);
 		expect(ctl.state.frame.style.cssText).toContain('width:100%');
 		expect(ctl.state.frozen).toBe(false);
 
@@ -216,7 +217,10 @@ describe('createResidentFrame', () => {
 		detach();
 		host.flushRaf();
 		expect(ctl.state.clip.style.display).toBe('none');
-		expect(host.posted).toEqual([{ type: 'typwriter:host-hidden' }]);
+		expect(host.posted).toEqual([
+			{ msg: { type: 'typwriter:host-visible' }, origin: 'http://127.0.0.1:4410' },
+			{ msg: { type: 'typwriter:host-hidden' }, origin: 'http://127.0.0.1:4410' }
+		]);
 
 		ctl.destroy();
 	});

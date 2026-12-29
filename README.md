@@ -85,6 +85,16 @@ dsh web --host 127.0.0.1 --port 4410 --no-open
 
 **工具链**：需要 `typst` 与 `tinymist` 在 PATH 或 `plugin/dsh-typwriter/bin/`（不入库，52 MB + 64 MB，见 [typst releases](https://github.com/typst/typst/releases) / [tinymist releases](https://github.com/Myriad-Dreamin/tinymist/releases)；验证版本 typst 0.15.1 / tinymist 0.15.12）。
 
+### DSH 设置
+
+DSH 设置列表中的 **Typwriter** 项管理后端和写作台页面的内存占用：
+
+- **启用 Typst 后端**：关闭会停止 tinymist 及其实时预览、补全和诊断；手动编译仍可用。
+- **空闲时自动休眠**：离开 Typwriter 且 30 秒没有后端活动后停止 tinymist 和预览页面服务；再次使用时自动启动。
+- **常驻 Typwriter 页面**：开启时切换 DSH 页面不会卸载编辑器；关闭时离开 Typwriter 会释放页面。
+
+设置保存在 `$DSH_HOME/typwriter/state.json`。未保存过常驻页面设置时，会沿用旧版 `localStorage['typwriter:keep-alive']` 偏好，默认开启。
+
 ## 架构
 
 ```
@@ -148,4 +158,3 @@ Typwriter 是 [Texpile](https://github.com/texpile/texpile) 的 **AGPL-3.0 fork*
 ## 许可
 
 **AGPL-3.0** —— 见 [`LICENSE`](LICENSE)。作为 Texpile 的衍生作品，我们的修改同样适用该许可；若以网络服务形式运行修改版，AGPL §13 要求向用户提供对应源码。
-

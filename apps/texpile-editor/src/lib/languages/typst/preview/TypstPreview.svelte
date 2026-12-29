@@ -27,6 +27,9 @@
 	import InvertColorsItem from '$lib/preview/invertColors/InvertColorsItem.svelte';
 	import { pagesInverted } from '$lib/preview/invertColors/pagesInverted';
 	import AgentCanvas from './agentCanvas/AgentCanvas.svelte';
+	import { canProposePaperEdit } from './agentCanvas/agentCanvasTurn';
+	import { paperProposalActionLabel, paperProposalTooltip } from './agentCanvas/paperProposalCapability.svelte';
+	import PaperProposalStatusNote from './agentCanvas/PaperProposalStatusNote.svelte';
 	import { agentCanvas } from './agentCanvas/agentCanvasState.svelte';
 	import { resolvedMode, themeEpoch } from '$lib/theme';
 	import { settings, updateSettings } from '$lib/settings';
@@ -38,6 +41,7 @@
 	import { fileService } from '$lib/files/service/fileService';
 	import { toaster } from '$lib/modals/toaster-svelte';
 	import { startCopyCollection, cancelCopyCollection, type JumpCorner } from './agentCanvas/regionResolve';
+	import { localizeMainError } from '$lib/i18n/mainErrorText';
 
 	type Props = {
 		/** `host:port` of the running preview server, or null while it is still starting */
@@ -183,7 +187,7 @@
 			} else if (d.type === 'error' && typeof d.value === 'string') error = d.value;
 			else if (d.type === 'copy-source-error') {
 				cancelCopyCollection();
-				toaster.error({ title: typeof d.value === 'string' ? d.value : '复制为源码失败', duration: 5000 });
+				toaster.error({ title: typeof d.value === 'string' ? d.value : m.typst_preview_copy_source_failed(), duration: 5000 });
 			} else if (d.type === 'copy-source-sent' && d.value && typeof d.value === 'object') {
 				copySelectionText = typeof d.value.text === 'string' ? d.value.text : '';
 			} else if (d.type === 'copy-request' && d.value && typeof d.value === 'object') {
@@ -229,8 +233,8 @@
 		if (!compileErrors.length) return null;
 		const first = compileErrors[0];
 		const name = first.path.split(/[\\/]/).pop() ?? first.path;
-		const more = compileErrors.length > 1 ? `（共 ${compileErrors.length} 个错误）` : '';
-		return `编译失败：${name}:${first.line} — ${first.message}${more}`;
+		const more = compileErrors.length > 1 ? m.typst_preview_compile_error_count({ count: compileErrors.length }) : '';
+		return `${m.typst_preview_compile_failed_at({ location: `${name}:${first.line}`, message: first.message })}${more}`;
 	});
 
 	// 越界修改横幅：agent 改到圈选范围外时由画布发窗口事件，预览上方常驻提示 + 一键回退。
@@ -336,13 +340,13 @@
 
 	/** 两个源码端点夹出的源码片段：公式自动补 `$…$`，粘贴回可视编辑器就会变成公式节点 */
 	async function copySourceText(a: JumpCorner, b: JumpCorner): Promise<string> {
-		if (a.filepath !== b.filepath) throw new Error('选区跨越了文件');
+		if (a.filepath !== b.filepath) throw new Error(m.typst_preview_copy_cross_file());
 		const text = await fileService.readText(a.filepath);
 		const start = Math.min(copyOffset(text, a), copyOffset(text, b));
 		const end = Math.max(copyOffset(text, a), copyOffset(text, b));
 		let clip = text.slice(start, end);
 		if (!clip.trim() || clip.length > 2000) clip = copySelectionText.trim();
-		if (!clip) throw new Error('没有选中可复制的内容');
+		if (!clip) throw new Error(m.typst_preview_copy_empty_selection());
 		if (insideMath(text, start) && !clip.trim().startsWith('$')) clip = `$${clip}$`;
 		return clip;
 	}
@@ -350,19 +354,20 @@
 	async function copySourceRange(a: JumpCorner, b: JumpCorner): Promise<void> {
 		try {
 			const clip = await copySourceText(a, b);
-			if (!(await writeClipboardText(clip))) throw new Error('剪贴板不可写');
+			if (!(await writeClipboardText(clip))) throw new Error(m.typst_preview_clipboard_unwritable());
 			toaster.info({
-				title: '已复制源码，粘贴到正文会按 Typst 解析（公式保留上下标）',
+				title: m.typst_preview_copy_source_copied(),
 				description: clip.slice(0, 120),
 				duration: 7000
 			});
 		} catch (e) {
 			const fallback = copySelectionText.trim();
 			if (fallback && (await writeClipboardText(`$${fallback}$`))) {
-				toaster.warning({ title: '源码映射失败，已把选中文字按行内公式复制', duration: 7000 });
+				toaster.warning({ title: m.typst_preview_copy_math_fallback(), duration: 7000 });
 				return;
 			}
-			toaster.error({ title: `复制为源码失败：${e instanceof Error ? e.message : String(e)}`, duration: 6000 });
+			const detail = localizeMainError(e instanceof Error ? e.message : String(e));
+			toaster.error({ title: m.typst_preview_copy_source_failed_detail({ error: detail }), duration: 6000 });
 		}
 	}
 
@@ -371,7 +376,7 @@
 		copySelectionText = '';
 		startCopyCollection(
 			(a, b) => void copySourceRange(a, b),
-			() => toaster.warning({ title: '复制失败：没解析到选中内容的源码位置', duration: 6000 }),
+			() => toaster.warning({ title: m.typst_preview_copy_no_source_pos(), duration: 6000 }),
 			8000
 		);
 		frame.contentWindow?.postMessage({ channel: CHANNEL, type: 'copy-source' }, '*');
@@ -448,35 +453,38 @@
 		<button
 			class:menu-item={place === 'menu'}
 			onclick={() => window.dispatchEvent(new CustomEvent('typwriter:restart-preview'))}
-			use:tip={'刷新编译'}
-			aria-label="刷新编译"
+			use:tip={m.typst_preview_refresh_compile()}
+			aria-label={m.typst_preview_refresh_compile()}
 		>
 			<RefreshCw size={16} />
-			{#if place === 'menu'}刷新编译{/if}
+			{#if place === 'menu'}{m.typst_preview_refresh_compile()}{/if}
 		</button>
 	{/snippet}
-	<!-- 圈选让 AI 修改：画布覆盖层的主开关（AgentCanvas 详见 agentCanvas/） -->
+	<!-- 圈选生成修改建议：画布覆盖层的主开关（AgentCanvas 详见 agentCanvas/），与顶栏入口共享探测状态 -->
 	{#snippet agentEditToggle()}
-		<button
-			aria-pressed={agentCanvas.armed}
-			onclick={() => (agentCanvas.armed = !agentCanvas.armed)}
-			disabled={!frameUrl || !pageRendered}
-			use:tip={'圈选让 AI 修改'}
-			aria-label="圈选让 AI 修改"
-		>
-			<SquareDashedMousePointer size={16} />
-		</button>
+		<span class="flex items-center gap-1">
+			<button
+				aria-pressed={agentCanvas.armed}
+				onclick={() => (agentCanvas.armed = !agentCanvas.armed)}
+				disabled={!frameUrl || !pageRendered || !canProposePaperEdit()}
+				use:tip={paperProposalTooltip()}
+				aria-label={paperProposalActionLabel()}
+			>
+				<SquareDashedMousePointer size={16} />
+			</button>
+			<PaperProposalStatusNote />
+		</span>
 	{/snippet}
 	{#snippet copySourceButton(place: PreviewToolbarPlace)}
 		<button
 			class:menu-item={place === 'menu'}
 			onclick={() => copySource()}
 			disabled={!frameUrl || !pageRendered}
-			use:tip={'复制选中内容为源码（保留公式格式）'}
-			aria-label="复制选中内容为源码"
+			use:tip={m.typst_preview_copy_source_tip()}
+			aria-label={m.typst_preview_copy_source_menu()}
 		>
 			<ClipboardCopy size={16} />
-			{#if place === 'menu'}复制为源码{/if}
+			{#if place === 'menu'}{m.typst_preview_copy_source_menu()}{/if}
 		</button>
 	{/snippet}
 	{#snippet popout()}
@@ -531,10 +539,13 @@
 							onclick={async () => {
 								await scopeWarning?.revert();
 								scopeWarning = null;
-							}}>回退本轮</button
+							}}>{m.typst_preview_revert_turn()}</button
 						>
-						<button type="button" class="btn-icon btn-icon-xs shrink-0" aria-label="关闭越界提示" onclick={() => (scopeWarning = null)}
-							>×</button
+						<button
+							type="button"
+							class="btn-icon btn-icon-xs shrink-0"
+							aria-label={m.typst_preview_close_scope_warning()}
+							onclick={() => (scopeWarning = null)}>×</button
 						>
 					</div>
 				</div>

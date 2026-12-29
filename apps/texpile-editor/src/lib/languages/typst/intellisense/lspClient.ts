@@ -18,6 +18,7 @@ import { mainFile } from '$lib/workspace/workspaceStore';
 import { applyTextEdits, type LspTextEdit } from './textEdits';
 import { normalizeCompletionJson } from './completion/completionNormalize';
 import { TypstWorkspace } from './typstWorkspace';
+import { handleTypstBackendExit, hookTypstBackendLifecycle, isTypstBackendEnabled } from './backendLifecycle';
 
 // @codemirror/lsp-client caps its SIGNATURE tooltips but not its hover tooltips, and tinymist's
 // hover for a builtin is the function's whole documentation page - unconstrained, that renders
@@ -159,10 +160,18 @@ function hookExit(): void {
 	const b = bridge();
 	if (!b?.onExit) return;
 	exitHooked = true;
-	b.onExit(() => {
+	b.onExit((event) => {
 		dropSession();
+		if (handleTypstBackendExit(event)) return;
 		typstServerGen.current += 1;
 	});
+	hookTypstBackendLifecycle(
+		b,
+		() => {
+			typstServerGen.current += 1;
+		},
+		dropSession
+	);
 	// a server running the copy that changed hears about it as an exit (main stops it); one that
 	// never started for want of tinymist only hears this, and tries again
 	b.onTinymistFinished?.((result) => {
@@ -286,6 +295,7 @@ export async function typstClient(root: string | null): Promise<LSPClient | null
 	const b = bridge();
 	if (!b) return null;
 	hookExit();
+	if (!isTypstBackendEnabled()) return null;
 	if (session && session.root === root) return (await session.started) ? session.client : null;
 
 	endSession();
