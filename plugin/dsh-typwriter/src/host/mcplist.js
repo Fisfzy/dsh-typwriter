@@ -1,14 +1,14 @@
 // AGENT 对话外接 MCP 服务器的管理：配置的源头是插件设置（typwriter 的 settings.json），
-// 派生物是 DSH 的 profile patch（<home>/profiles/acp/cordis.patch.yml）——每次增删改，
-// 重新生成 patch 里 Typwriter 管理的那段 insert；profile 是 patchReload: startup，
-// 面板里重启对话（restartAgentSession）即生效。
+// 派生物是 DSH 的 profile patch（<home>/profiles/acp/cordis.patch.yml）里带 MANAGED_MARK 的
+// 那一段 insert——每次增删改只重生成这一段，保留文件里其余条目与注释（例如模型选择、权限预设）。
+// profile 的 patch 热重载或新会话启动时生效（restartAgentSession 即重启）。
 //
 // 一个 MCP server = patch 里一条 @deepseek-ai/dsh-mcp-client 插件条目（streamable-http +
 // Bearer 头）。Zotero 联动的 token 可从 llm-for-zotero 写在 Zotero prefs 里的值自动读出。
-import { readFile, writeFile, readdir } from 'node:fs/promises';
+import { readFile, writeFile, readdir, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /** @typedef {{name: string, url: string, token: string}} McpServer */
 
@@ -31,43 +31,122 @@ export async function mcpList(settings) {
 		: [];
 }
 
+/** dsh-mcp-client 的 serverName 须匹配 /^[A-Za-z0-9_-]{1,32}$/ 且在同一作用域内唯一；
+ *  返回设置用的 name 不动，这里只生成派生 patch 用的唯一短标识。 */
+function uniqueToken(raw, fallback, used) {
+	let base = String(raw).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+	if (!base) base = fallback;
+	base = base.slice(0, 32);
+	let candidate = base;
+	let n = 2;
+	while (used.has(candidate.toLowerCase())) {
+		const suffix = `-${n++}`;
+		candidate = base.slice(0, 32 - suffix.length) + suffix;
+	}
+	used.add(candidate.toLowerCase());
+	return candidate;
+}
+
+function managedBlockLines(clean) {
+	const lines = [
+		MANAGED_MARK,
+		'# 本段由 Typwriter 偏好设置（AI 助手 → MCP 服务器）生成管理，文件内其余条目原样保留。',
+		'# 每个 MCP server 是一条 dsh-mcp-client 插件条目；改后重启 AGENT 对话生效。'
+	];
+	if (clean.length === 0) return lines;
+	lines.push('- insert:');
+	const usedIds = new Set();
+	const usedNames = new Set();
+	clean.forEach((s, index) => {
+		const id = uniqueToken(`mcp-${s.name.toLowerCase()}`, `mcp-server-${index + 1}`, usedIds);
+		const serverName = uniqueToken(s.name, `server-${index + 1}`, usedNames);
+		lines.push(`    - id: ${id}`);
+		lines.push(`      name: '@deepseek-ai/dsh-mcp-client'`);
+		lines.push('      config:');
+		// JSON.stringify 输出即合法 YAML 1.2 双引号字符串，保证 serverName/url 解析为 string
+		lines.push(`        serverName: ${JSON.stringify(serverName)}`);
+		lines.push('        transport: streamable-http');
+		lines.push(`        url: ${JSON.stringify(s.url)}`);
+		if (s.token) {
+			lines.push('        headers:');
+			// token 走 YAML 单引号：内部单引号转义为两个单引号
+			lines.push(`          Authorization: 'Bearer ${s.token.replaceAll("'", "''")}'`);
+		} else {
+			lines.push('        headers: {}');
+		}
+	});
+	return lines;
+}
+
+/** 只替换 MANAGED_MARK 管理段；无管理段时替换纯 [] 或追加，绝不清空其他条目 */
+function withManagedBlock(prev, clean) {
+	const eol = prev !== null && prev.includes('\r\n') ? '\r\n' : '\n';
+	const block = clean.length ? managedBlockLines(clean) : [];
+	if (prev === null) {
+		return (block.length ? block : ['[]']).join(eol) + eol;
+	}
+	const lines = prev.split(/\r?\n/);
+	const markIdx = lines.findIndex((l) => l.includes(MANAGED_MARK));
+	if (markIdx < 0) {
+		if (block.length === 0) return prev;
+		const emptyIdx = lines.findIndex((l) => /^\[\]\s*(?:#.*)?$/.test(l));
+		let next;
+		if (emptyIdx >= 0) {
+			next = lines.slice(0, emptyIdx).concat(block, lines.slice(emptyIdx + 1));
+		} else {
+			let pos = lines.length;
+			while (pos > 0 && !lines[pos - 1].trim()) pos--;
+			next = pos === 0 ? block : lines.slice(0, pos).concat([''], block);
+		}
+		return next.join(eol).replace(/(?:\r?\n)*$/, '') + eol;
+	}
+	// 管理段 = 标记注释 + 紧随的 insert 块或旧版纯 [] 行；不能吞掉后面的非托管条目。
+	let contentIdx = -1;
+	for (let i = markIdx + 1; i < lines.length; i++) {
+		const t = lines[i].trim();
+		if (!t || t.startsWith('#')) continue;
+		contentIdx = i;
+		break;
+	}
+	let endIdx = contentIdx >= 0 ? contentIdx : lines.length;
+	if (contentIdx >= 0) {
+		const head = lines[contentIdx].trim();
+		if (/^\[\]\s*(?:#.*)?$/.test(head)) {
+			endIdx = contentIdx + 1;
+		} else if (/^-\s*insert\s*:/.test(head)) {
+			let rawEnd = lines.length;
+			for (let i = contentIdx + 1; i < lines.length; i++) {
+				const line = lines[i];
+				if (!line.trim()) continue;
+				if (!/^\s/.test(line)) { rawEnd = i; break; }
+			}
+			endIdx = rawEnd;
+		} else {
+			// 只有标记注释、没有管理内容：只删标记注释，保留后面的非托管条目。
+			endIdx = contentIdx;
+		}
+	}
+	let next = lines.slice(0, markIdx).concat(block, lines.slice(endIdx));
+	// 移除空管理段后若只剩注释/空行，补回 []，保证顶层仍是 YAML 数组
+	const hasContent = next.some((l) => l.trim() && !l.trim().startsWith('#'));
+	if (!hasContent) next = [...next.filter((l) => l.trim()), '[]'];
+	return next.join(eol).replace(/(?:\r?\n)*$/, '') + eol;
+}
+
 /** 生成 DSH profile patch（Typwriter 管理段）并返回规范化后的列表；
  * 设置持久化由调用方（rpc 层）负责——设置是源头，patch 是派生物。 */
 export async function mcpSet(servers, dshHome) {
 	const clean = (Array.isArray(servers) ? servers : [])
-		.filter((s) => s && typeof s.name === 'string' && s.name && typeof s.url === 'string' && s.url)
+		.filter((s) => s && typeof s.name === 'string' && s.name.trim() && typeof s.url === 'string' && s.url.trim())
 		.map((s) => ({ name: s.name.trim(), url: s.url.trim(), token: typeof s.token === 'string' ? s.token.trim() : '' }));
 	const home = dshHome();
 	const file = join(home, ...PATCH_FILE);
 	const prev = await readFile(file, 'utf8').catch(() => null);
-	// 接管规则：文件不存在 / 原是空列表 [] / 已带我们的管理标记，才整体生成；
-	// 用户手写过其他 patch 的话先备份一份再接管，绝不静默吞掉。
-	if (prev !== null && !prev.includes(MANAGED_MARK) && prev.trim() !== '[]') {
-		await writeFile(file + '.bak-typwriter-mcp', prev, 'utf8');
+	const next = withManagedBlock(prev, clean);
+	if (next !== prev) {
+		await mkdir(dirname(file), { recursive: true });
+		await writeFile(file, next, 'utf8');
 	}
-	const lines = [
-		MANAGED_MARK,
-		'# 本文件由 Typwriter 偏好设置（AI 助手 → MCP 服务器）生成管理：',
-		'# 每个 MCP server 是一条 dsh-mcp-client 插件条目；改后重启 AGENT 对话生效。',
-		'# 接管前的原内容（若有）备份在同目录 cordis.patch.yml.bak-typwriter-mcp。'
-	];
-	if (clean.length === 0) {
-		lines.push('[]');
-	} else {
-		lines.push('- insert:');
-		for (const s of clean) {
-			lines.push(`    - id: mcp-${s.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`);
-			lines.push(`      name: '@deepseek-ai/dsh-mcp-client'`);
-			lines.push('      config:');
-			lines.push(`        serverName: ${s.name}`);
-			lines.push('        transport: streamable-http');
-			lines.push(`        url: ${s.url}`);
-			lines.push('        headers:');
-			// token 走 YAML 单引号：内部单引号转义为两个单引号
-			lines.push(`          Authorization: 'Bearer ${s.token.replaceAll("'", "''")}'`);
-		}
-	}
-	await writeFile(file, lines.join('\n') + '\n', 'utf8');
 	return { ok: true, servers: clean, patch: file };
 }
 

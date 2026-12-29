@@ -4,8 +4,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
-import { extraDirsOf, findOnPath, toolEnv } from './programs.js';
+import { isAbsolute, join } from 'node:path';
+import { extraDirsOf, findDshCli, findOnPath, isProgram, toolEnv } from './programs.js';
 import { dshHome } from './state.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.texpile', '.workbuddy', 'out', 'output', '__pycache__']);
@@ -43,18 +43,32 @@ async function snapshot(root) {
 export class AcpHost {
   /**
    * @param emit    (channel, payload) => void
-   * @param options { binDir, command, workspace() }
+   * @param options { binDir, command, workspace(), env, execPath, platform, detect }
    */
   constructor(emit, options = {}) {
     this.emit = emit;
     this.binDir = options.binDir;
-    this.command = options.command || 'dsh';
     this.spawn = options.spawn || spawn;
     this.argsFor = options.argsFor || (() => ['--profile', 'acp']);
     this.workspace = options.workspace || (() => null);
     this.getExtraDirs = options.getExtraDirs || (() => []);
     this.mcpServer = options.mcpServer || null;
     this.logger = options.logger;
+
+    const requested = typeof options.command === 'string' && options.command.trim() ? options.command.trim() : 'dsh';
+    this.command = requested;
+    if (requested === 'dsh') {
+      this.command = findDshCli({
+        command: 'dsh',
+        binDir: this.binDir,
+        extraDirs: extraDirsOf(this.getExtraDirs),
+        env: options.env && typeof options.env === 'object' ? options.env : process.env,
+        execPath: options.execPath,
+        platform: options.platform,
+        pluginBin: options.pluginBin
+      }) || 'dsh';
+    }
+    if (typeof options.detect === 'function') this.detect = options.detect;
 
     this.child = null;
     this.buf = '';
@@ -92,11 +106,22 @@ export class AcpHost {
 
   /** dsh 是否可用（面板的 detect()） */
   detect() {
-    const npmDir = join(process.env.APPDATA || '', 'npm');
-    const candidates = ['dsh.cmd', 'dsh.exe', 'dsh.ps1'].map((n) => join(npmDir, n));
-    const found = process.platform === 'win32'
-      ? candidates.some((p) => existsSync(p))
-      : !!findOnPath(this.command, this.#env().PATH);
+    const searchPath = this.#env().PATH;
+    let found = false;
+    if (isAbsolute(this.command) || /[\\/]/.test(this.command)) {
+      found = isProgram(this.command);
+    } else {
+      found = !!findOnPath(this.command, searchPath);
+      if (process.platform === 'win32') {
+        if (!found && !/\.(cmd|exe|bat)$/i.test(this.command)) {
+          found = ['cmd', 'exe', 'bat'].some((ext) => !!findOnPath(`${this.command}.${ext}`, searchPath));
+        }
+        if (!found && this.command === 'dsh' && process.env.APPDATA) {
+          const npmDir = join(process.env.APPDATA, 'npm');
+          found = ['dsh.cmd', 'dsh.exe', 'dsh.ps1'].map((n) => join(npmDir, n)).some((p) => existsSync(p));
+        }
+      }
+    }
     return {
       dsh: found,
       // 其余预设我们没有运行时，直接报"没装"，面板会灰掉而不是点了才失败

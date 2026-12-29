@@ -1,5 +1,5 @@
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -159,4 +159,96 @@ export function findTinymist(binDir, managedOnly = false, extraDirs = [], { env 
   if (bundled) return bundled;
   const command = findOnPath(name, inheritedPath(env));
   return command ? { command, source: 'path' } : null;
+}
+
+function cleanEnvValue(value) {
+  return typeof value === 'string' ? value.trim().replace(/^"(.*)"$/, '$1') : '';
+}
+
+function cliNames(name, platform) {
+  if (platform !== 'win32' || /\.(cmd|exe|bat)$/i.test(name)) return [name];
+  return [`${name}.cmd`, `${name}.exe`, `${name}.bat`, name];
+}
+
+function findInDirs(names, dirs) {
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = resolve(dir, name);
+      if (isProgram(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function resourcesFromInstallDir(installDir) {
+  const bases = [];
+  let current = resolve(installDir);
+  for (;;) {
+    const lower = basename(current).toLowerCase();
+    if (lower === 'app.asar' || lower === 'app.asar.unpacked') bases.push(dirname(current));
+    if (lower === 'resources') bases.push(current);
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return bases;
+}
+
+export function findDshCli(commandOrOptions = {}, maybeOptions = {}) {
+  const options = typeof commandOrOptions === 'string'
+    ? { ...(maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {}), command: commandOrOptions }
+    : (commandOrOptions && typeof commandOrOptions === 'object' ? commandOrOptions : {});
+  const platform = typeof options.platform === 'string' && options.platform ? options.platform : process.platform;
+  const safeEnv = options.env && typeof options.env === 'object'
+    ? options.env
+    : (options.env === undefined ? process.env : {});
+  const execPath = options.execPath === undefined ? process.execPath : options.execPath;
+  const pluginBin = options.pluginBin === undefined ? pluginBinDir() : options.pluginBin;
+  const extraDirs = Array.isArray(options.extraDirs) ? options.extraDirs : [];
+  const command = typeof options.command === 'string' && options.command.trim() ? options.command.trim() : 'dsh';
+  const names = cliNames(command, platform);
+
+  if (isAbsolute(command) || /[\\/]/.test(command)) {
+    const base = resolve(command);
+    const direct = platform === 'win32' && !/\.(cmd|exe|bat)$/i.test(command)
+      ? [base, `${base}.cmd`, `${base}.exe`, `${base}.bat`]
+      : [base];
+    for (const candidate of direct) {
+      if (isProgram(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  const pathValue = typeof options.path === 'string' ? options.path : inheritedPath(safeEnv);
+  const pathDirs = cleanDirList(pathValue.split(delimiter)).filter(isDirectory);
+  const dirs = [...ownToolDirs({ binDir: options.binDir, extraDirs, pluginBin }), ...pathDirs];
+  const onPath = findInDirs(names, dirs);
+  if (onPath) return onPath;
+  if (command !== 'dsh') return null;
+
+  const resourceBases = [];
+  if (typeof execPath === 'string' && execPath.trim()) {
+    const dir = dirname(execPath.trim());
+    resourceBases.push(
+      resolve(dir, '..', 'Resources'),
+      resolve(dir, 'resources'),
+      resolve(dir, '..', 'resources'),
+      resolve(dir, 'Resources')
+    );
+  }
+  const installDir = cleanEnvValue(safeEnv.DSH_INSTALL_DIR);
+  if (installDir) resourceBases.push(...resourcesFromInstallDir(installDir));
+
+  const seen = new Set();
+  const binNames = cliNames('dsh', platform);
+  for (const base of resourceBases) {
+    const key = dirKey(base);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const name of binNames) {
+      const candidate = join(base, 'runtime', 'cli', 'bin', name);
+      if (isProgram(candidate)) return candidate;
+    }
+  }
+  return null;
 }

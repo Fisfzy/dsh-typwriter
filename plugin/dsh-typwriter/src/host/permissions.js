@@ -43,7 +43,7 @@ function readPreset(text) {
 	return null;
 }
 
-/** 把 defaultPreset 写进已有 permission 条目；无条目则追加完整条目（带管理标记注释） */
+/** 把 defaultPreset 写进已有 permission 条目；无条目则写入完整条目（空文件替换 [] 行，否则追加） */
 function withPreset(text, preset) {
 	const lines = text.split(/\r?\n/);
 	for (let i = 0; i < lines.length; i++) {
@@ -60,7 +60,17 @@ function withPreset(text, preset) {
 			return lines.join('\n');
 		}
 	}
-	return `${text.replace(/\s*$/, '')}\n# Typwriter 写入：AGENT 会话的默认权限预设（写作台面板可调，新对话生效）\n${permissionEntry(preset)}\n`;
+	// 无条目：整体仍是 YAML 数组；初始空文件是独立一行 []，替换它而非追加在 [] 后（否则解析报错）
+	const blockLines = [
+		'# Typwriter 写入：AGENT 会话的默认权限预设（写作台面板可调，新对话生效）',
+		...permissionEntry(preset).split('\n')
+	];
+	const emptyIdx = lines.findIndex((l) => /^\[\]\s*(?:#.*)?$/.test(l));
+	if (emptyIdx >= 0) {
+		lines.splice(emptyIdx, 1, ...blockLines);
+		return lines.join('\n');
+	}
+	return `${text.replace(/\s*$/, '')}\n${blockLines.join('\n')}\n`;
 }
 
 async function patchFor(profile, home) {

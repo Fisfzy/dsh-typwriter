@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { chmod, mkdtemp, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join, relative } from 'node:path';
+import { delimiter, dirname, join, relative } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { after, describe, it } from 'node:test';
-import { buildToolEnv, findExecutable, findTinymist, resolveToolDirs } from '../src/host/programs.js';
+import { buildToolEnv, findDshCli, findExecutable, findTinymist, resolveToolDirs } from '../src/host/programs.js';
 import { AcpHost } from '../src/host/acp.js';
 import { parseToolVersion, TypwriterMcpServer } from '../src/host/mcp-tools.js';
 import { createDispatch } from '../src/host/rpc.js';
@@ -294,5 +294,157 @@ describe('ACP HTTP MCP registration', () => {
 		const newSession = requests.find((request) => request.method === 'session/new');
 		assert.deepEqual(newSession?.params.mcpServers, [mcpServer]);
 		assert.deepEqual(host.configOptions, configOptions);
+	});
+});
+
+async function touchCli(file) {
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+	await chmod(file, 0o755);
+	return file;
+}
+
+function mockAcpSpawn(calls) {
+	return (command, args, options) => {
+		calls.push({ command, args, options });
+		const child = new EventEmitter();
+		child.stdout = new PassThrough();
+		child.stderr = new PassThrough();
+		child.stdin = new Writable({
+			write(chunk, _encoding, callback) {
+				const request = JSON.parse(chunk.toString());
+				const result = request.method === 'initialize'
+					? { agentCapabilities: {} }
+					: { sessionId: 'mock-session' };
+				child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\n');
+				callback();
+			}
+		});
+		child.kill = () => {
+			child.emit('close', 0);
+			return true;
+		};
+		return child;
+	};
+}
+
+describe('dsh CLI resolution', () => {
+	it('prefers explicit commands and PATH before the desktop bundled CLI', async (t) => {
+		const root = await tempDir('typwriter-dsh-priority-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const pathDir = join(root, 'path-bin');
+		const explicit = await touchCli(join(root, 'explicit', 'my-dsh'));
+		const customOnPath = await touchCli(join(pathDir, 'custom-dsh'));
+		const pathDsh = await touchCli(join(pathDir, 'dsh'));
+		const execPath = join(root, 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness');
+		await touchCli(join(root, 'DeepSeek Harness.app', 'Contents', 'Resources', 'runtime', 'cli', 'bin', 'dsh'));
+		const env = { PATH: pathDir };
+
+		assert.equal(findDshCli(explicit, { env, execPath, platform: 'darwin' }), explicit);
+		assert.equal(findDshCli({ command: 'custom-dsh', env, execPath, platform: 'darwin' }), customOnPath);
+		assert.equal(findDshCli({ env, execPath, platform: 'darwin' }), pathDsh);
+	});
+
+	it('derives bundled CLI paths from execPath on macOS, Windows, and Linux layouts', async (t) => {
+		const root = await tempDir('typwriter-dsh-exec-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+
+		const macExec = join(root, 'mac', 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness');
+		const macCli = await touchCli(join(root, 'mac', 'DeepSeek Harness.app', 'Contents', 'Resources', 'runtime', 'cli', 'bin', 'dsh'));
+		assert.equal(findDshCli({ env: { PATH: '' }, execPath: macExec, platform: 'darwin' }), macCli);
+
+		const winExec = join(root, 'win', 'DeepSeek Harness.exe');
+		const winCli = await touchCli(join(root, 'win', 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd'));
+		assert.equal(findDshCli({ env: { PATH: '' }, execPath: winExec, platform: 'win32' }), winCli);
+
+		const linuxExec = join(root, 'linux', 'deepseek-harness');
+		const linuxCli = await touchCli(join(root, 'linux', 'resources', 'runtime', 'cli', 'bin', 'dsh'));
+		assert.equal(findDshCli({ env: { PATH: '' }, execPath: linuxExec, platform: 'linux' }), linuxCli);
+	});
+
+	it('derives bundled CLI from DSH_INSTALL_DIR and tolerates missing environment values', async (t) => {
+		const root = await tempDir('typwriter-dsh-install-dir-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const isolatedPluginBin = join(root, 'missing-plugin-bin');
+
+		const resources = join(root, 'Contents', 'Resources');
+		const installDir = join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh');
+		const cli = await touchCli(join(resources, 'runtime', 'cli', 'bin', 'dsh'));
+		assert.equal(
+			findDshCli({
+				env: { DSH_INSTALL_DIR: `"${installDir}"` },
+				execPath: join(root, 'elsewhere', 'node'),
+				platform: 'darwin',
+				pluginBin: isolatedPluginBin
+			}),
+			cli
+		);
+
+		const winResources = join(root, 'win', 'resources');
+		const winInstallDir = join(winResources, 'app.asar.unpacked', 'dsh', 'node_modules', '@deepseek-ai', 'dsh');
+		const winCli = await touchCli(join(winResources, 'runtime', 'cli', 'bin', 'dsh.cmd'));
+		assert.equal(
+			findDshCli({ env: { DSH_INSTALL_DIR: winInstallDir }, execPath: '', platform: 'win32', pluginBin: isolatedPluginBin }),
+			winCli
+		);
+
+		assert.equal(
+			findDshCli({ env: {}, execPath: '', platform: 'darwin', pluginBin: isolatedPluginBin }),
+			null
+		);
+		assert.equal(
+			findDshCli({ env: null, execPath: null, platform: 'darwin', pluginBin: isolatedPluginBin }),
+			null
+		);
+	});
+
+	it('uses the resolved CLI in AcpHost detect() and spawn while keeping custom commands and args', async (t) => {
+		const root = await tempDir('typwriter-acp-resolve-');
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const ws = join(root, 'workspace');
+		const emptyPath = join(root, 'empty-path');
+		await mkdir(ws, { recursive: true });
+		await mkdir(emptyPath, { recursive: true });
+		const execPath = join(root, 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness');
+		const bundledCli = await touchCli(join(root, 'DeepSeek Harness.app', 'Contents', 'Resources', 'runtime', 'cli', 'bin', 'dsh'));
+		const common = { env: { PATH: emptyPath }, execPath, platform: 'darwin', binDir: join(root, 'missing-bin') };
+
+		const defaultCalls = [];
+		const defaultHost = new AcpHost(() => {}, {
+			...common,
+			command: 'dsh',
+			spawn: mockAcpSpawn(defaultCalls),
+			workspace: () => ws
+		});
+		t.after(() => defaultHost.close());
+		assert.equal(defaultHost.command, bundledCli);
+		assert.equal(defaultHost.detect().dsh, true);
+		assert.deepEqual(await defaultHost.start(), { ok: true, agent: 'dsh' });
+		assert.equal(defaultCalls.length, 1);
+		assert.equal(defaultCalls[0].command, bundledCli);
+		assert.deepEqual(defaultCalls[0].args, ['--profile', 'acp']);
+		assert.equal(defaultCalls[0].options.cwd, ws);
+
+		const omittedHost = new AcpHost(() => {}, { ...common, spawn: mockAcpSpawn([]), workspace: () => ws });
+		t.after(() => omittedHost.close());
+		assert.equal(omittedHost.command, bundledCli);
+		assert.equal(omittedHost.detect().dsh, true);
+
+		const customCalls = [];
+		const customHost = new AcpHost(() => {}, {
+			...common,
+			command: 'custom-dsh',
+			argsFor: () => ['--profile', 'acp', '--custom'],
+			spawn: mockAcpSpawn(customCalls),
+			detect: () => ({ dsh: true, marker: 'stub' }),
+			workspace: () => ws
+		});
+		t.after(() => customHost.close());
+		assert.equal(customHost.command, 'custom-dsh');
+		assert.deepEqual(customHost.detect(), { dsh: true, marker: 'stub' });
+		assert.deepEqual(await customHost.start(), { ok: true, agent: 'dsh' });
+		assert.equal(customCalls.length, 1);
+		assert.equal(customCalls[0].command, 'custom-dsh');
+		assert.deepEqual(customCalls[0].args, ['--profile', 'acp', '--custom']);
 	});
 });

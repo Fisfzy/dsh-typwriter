@@ -1537,15 +1537,36 @@
       create: function (opts) {
         var cwd = opts && opts.cwd;
         var sid = opts && opts.sessionId;
-        if (!cwd) return call('session/create', { request: { sessionId: sid } });
-        return workspaceFor(cwd)
-          .then(function (workspaceId) {
-            return call('session/create', { request: { workspaceId: workspaceId, sessionId: sid } });
-          })
-          .catch(function (e) {
-            dbg('session workspace/create FAIL -> cwd fallback: ' + String((e && e.message) || e).slice(0, 200));
-            return call('session/create', { request: { cwd: cwd, sessionId: sid } });
-          });
+        function doCreate() {
+          if (!cwd) return call('session/create', { request: { sessionId: sid } });
+          return workspaceFor(cwd)
+            .then(function (workspaceId) {
+              return call('session/create', { request: { workspaceId: workspaceId, sessionId: sid } });
+            })
+            .catch(function (e) {
+              dbg('session workspace/create FAIL -> cwd fallback: ' + String((e && e.message) || e).slice(0, 200));
+              return call('session/create', { request: { cwd: cwd, sessionId: sid } });
+            });
+        }
+        if (!sid) return doCreate();
+        // 0.4.0-rc.1 session/create 只复用空白会话：命名会话已有 turn 时会静默另建会话。
+        // 已存在的非空会话直接返回原 ID（follow 支持冷读，prompt 时服务端自行 resume）。
+        return call('session/list', { _request: {} }).then(
+          function (v) {
+            var items = (v && v.items) || [];
+            var rootKey = cwd ? String(cwd).replace(/\\/g, '/').toLowerCase() : '';
+            for (var i = 0; i < items.length; i++) {
+              var it = items[i];
+              if (!it || it.sessionId !== sid || it.blank) continue;
+              if (rootKey && it.cwd && String(it.cwd).replace(/\\/g, '/').toLowerCase() !== rootKey) continue;
+              return { sessionId: sid };
+            }
+            return doCreate();
+          },
+          function () {
+            return doCreate();
+          }
+        );
       },
       prompt: function (sessionId, text, requestId) {
         return call('session/prompt', {
@@ -1566,26 +1587,67 @@
 				});
       },
       page: function (sessionId, maxMessages) {
-        return call('session/page', {
+        return call('session/events', {
           request: { address: { kind: 'session', sessionId: sessionId }, maxMessages: maxMessages || 200 }
         });
       },
       modelCatalog: function () {
         // 无参端点：descriptor 校验零参数，传 _request 反而报 args 不匹配
-        return call('session/modelCatalog', {});
+        return call('models/catalog', {}).then(function (v) {
+          var d = (v && v.default) || {};
+          return Object.assign({}, v, {
+            default: {
+              provider: d.provider != null ? d.provider : null,
+              model: d.model != null ? d.model : null,
+              reasoningEffort: d.reasoningEffort != null ? d.reasoningEffort : null
+            },
+            groups: (v && v.groups) || []
+          });
+        });
       },
       selectModel: function (sessionId, selection) {
-        return call('session/selectModel', { request: Object.assign({ sessionId: sessionId }, selection || {}) });
+        var patch = selection || {};
+        function submit(base) {
+          base = base || {};
+          var req = {
+            sessionId: sessionId,
+            provider: patch.provider || base.provider,
+            model: patch.model || base.model
+          };
+          // strict schema 只收 string，不收 null；省略时由 DSH 用模型默认强度
+          if (typeof patch.reasoningEffort === 'string' && patch.reasoningEffort) req.reasoningEffort = patch.reasoningEffort;
+          return call('session/selectModel', { request: req }).then(function (v) {
+            var s = (v && v.selected) || {};
+            return {
+              selected: {
+                provider: s.provider != null ? s.provider : null,
+                model: s.model != null ? s.model : null,
+                reasoningEffort: s.reasoningEffort != null ? s.reasoningEffort : null
+              }
+            };
+          });
+        }
+        if (patch.provider && patch.model) return submit(null);
+        // 前端传局部 patch（如只改思考强度），而 session/selectModel 要求完整 provider/model
+        return Promise.all([
+          call('session/projections', { request: { sessionId: sessionId } }).catch(function () { return null; }),
+          call('models/catalog', {}).catch(function () { return null; })
+        ]).then(function (rs) {
+          var values = rs[0] && rs[0].values;
+          var ms = values && values.modelSelection;
+          var cur = (ms && (ms.next || ms.lastUsed)) || (rs[1] && rs[1].default) || {};
+          return submit(cur);
+        });
       },
       // 事件流：初始 snapshot（含历史 records）+ 增量 event / assistant-stream 帧
       // 事件流：优先 WS mux（实时流）；桌面端 dsh-app 源连不上 loopback WS（鉴权 cookie 不随
-      // 跨站 WS 发送，实测 403），2.5s 内没连上就退回 HTTP 轮询 session/page。
+      // 跨站 WS 发送，实测 403），2.5s 内没连上就退回 HTTP 轮询 session/events。
       // 轮询没有逐 token 增量，但会送出持久事件，包括结束本轮的 turn/end。
       follow: function (sessionId, handlers) {
         var cancelled = false;
         var timer = null;
         function page() {
-          return call('session/page', {
+          return call('session/events', {
             request: { address: { kind: 'session', sessionId: sessionId }, maxMessages: 200 }
           });
         }
@@ -1626,11 +1688,20 @@
 						function (v) {
             if (cancelled) return function () {};
             var recs = (v && v.records) || [];
-            var events = recs.map(flatten);
-            for (var i = 0; i < events.length; i++) {
-              if (events[i] && typeof events[i].seq === 'number' && events[i].seq > lastSeq) lastSeq = events[i].seq;
+            var records = recs.map(function (rec) {
+              return rec && rec.type === 'event' ? rec : { type: 'event', event: flatten(rec) };
+            });
+            for (var i = 0; i < recs.length; i++) {
+              var ev = flatten(recs[i]);
+              if (ev && typeof ev.seq === 'number' && ev.seq > lastSeq) lastSeq = ev.seq;
             }
-            handlers.onFrame && handlers.onFrame({ type: 'snapshot', records: events });
+            if (v && typeof v.cursor === 'number' && v.cursor > lastSeq) lastSeq = v.cursor;
+            handlers.onFrame && handlers.onFrame({
+              type: 'snapshot',
+              records: records,
+              hasMore: !!(v && v.hasMore),
+              cursor: v && v.cursor
+            });
             timer = setTimeout(tick, 900);
             return function cancel() {
               cancelled = true;
