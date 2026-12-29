@@ -2,6 +2,7 @@
 	// 意图卡：两角定位完成后填写修改要求，连同源码行范围一起发送。
 	import { LoaderCircle, Send } from '@lucide/svelte';
 	import type { RangeDescription } from './describeRange';
+	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
 		intent: string;
@@ -39,7 +40,7 @@
 	{#if error}
 		<p class="text-error-ink mb-1.5 text-[11px] leading-relaxed">{error}</p>
 	{:else}
-		<p class="text-muted mb-1.5 text-[11px]">区域已定位到源码，写一句你想让 AI 做什么：</p>
+		<p class="text-muted mb-1.5 text-[11px]">{m.canvas_card_prompt()}</p>
 	{/if}
 	{#if range}
 		<div class="text-muted mb-1.5 flex items-center gap-1 text-[11px]">
@@ -51,7 +52,7 @@
 				class="border-surface-300-700 bg-surface-50-950 rounded-base h-6 w-12 border px-1 text-center text-[11px]"
 				value={range.fromLine}
 				onchange={(e) => setFrom(e.currentTarget.value)}
-				aria-label="起始行"
+				aria-label={m.canvas_from_line_aria()}
 			/>
 			<span>–</span>
 			<input
@@ -60,30 +61,34 @@
 				class="border-surface-300-700 bg-surface-50-950 rounded-base h-6 w-12 border px-1 text-center text-[11px]"
 				value={range.toLine}
 				onchange={(e) => setTo(e.currentTarget.value)}
-				aria-label="结束行"
+				aria-label={m.canvas_to_line_aria()}
 			/>
 		</div>
 	{/if}
 	{#if details}
 		<div class="text-muted mb-1.5 space-y-0.5 text-[11px] leading-relaxed">
-			<div class="truncate" title={details.title}>内容：{details.title}</div>
-			{#if details.firstLine}<div class="truncate" title={details.firstLine}>首行：{details.firstLine}</div>{/if}
-			{#if details.lastLine}<div class="truncate" title={details.lastLine}>末行：{details.lastLine}</div>{/if}
+			<div class="truncate" title={m.canvas_field_content({ text: details.title })}>{m.canvas_field_content({ text: details.title })}</div>
+			{#if details.firstLine}<div class="truncate" title={m.canvas_field_first_line({ text: details.firstLine })}>
+					{m.canvas_field_first_line({ text: details.firstLine })}
+				</div>{/if}
+			{#if details.lastLine}<div class="truncate" title={m.canvas_field_last_line({ text: details.lastLine })}>
+					{m.canvas_field_last_line({ text: details.lastLine })}
+				</div>{/if}
 		</div>
 	{/if}
 	<textarea
 		class="border-surface-300-700 bg-surface-50-950 rounded-base h-16 w-full resize-none border p-2 text-sm"
 		bind:value={intent}
-		placeholder="例：把这个公式改成带编号的展示式，并补一句说明"></textarea>
+		placeholder={m.canvas_card_placeholder()}></textarea>
 	<div class="mt-2 flex justify-end gap-1.5">
-		<button class="btn btn-sm preset-tonal px-2 text-xs" onclick={onBack}>返回</button>
+		<button class="btn btn-sm preset-tonal px-2 text-xs" onclick={onBack}>{m.canvas_back()}</button>
 		<button class="btn btn-sm preset-filled-primary-500 gap-1 px-2 text-xs" disabled={!intent.trim() || busy} onclick={onSend}>
 			{#if busy}
 				<LoaderCircle class="size-3.5 animate-spin" />
 			{:else}
 				<Send class="size-3.5" />
 			{/if}
-			发送
+			{m.agent_panel_send()}
 		</button>
 	</div>
 </div>

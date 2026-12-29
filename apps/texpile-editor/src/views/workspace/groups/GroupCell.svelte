@@ -4,6 +4,7 @@
 	import EditorPane from '../EditorPane.svelte';
 	import type { EditorPaneProps } from '../editorPaneProps';
 	import type { DropZone } from '$lib/workspace/groups/splitDrop';
+	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
 		id: number;
@@ -58,8 +59,8 @@
 	{#if props.closable}
 		<button
 			class="btn-icon btn-icon-xs absolute top-1 right-1 z-50 opacity-60 hover:opacity-100"
-			aria-label="关闭此窗格"
-			title="关闭此窗格"
+			aria-label={m.ws_pane_close()}
+			title={m.ws_pane_close()}
 			onclick={(e) => {
 				e.stopPropagation();
 				props.onClose?.();

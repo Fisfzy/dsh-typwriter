@@ -16,7 +16,7 @@
 			<button
 				{...attrs}
 				class="btn-icon btn-icon-xs hover:preset-tonal"
-				disabled={agentSession.state !== 'ready'}
+				disabled={agentSession.state !== 'ready' || agentSession.chatLoading}
 				use:tip={m.agent_panel_chats()}
 				aria-label={m.agent_panel_chats()}
 			>

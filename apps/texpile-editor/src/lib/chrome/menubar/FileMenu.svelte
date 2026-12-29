@@ -148,7 +148,9 @@
 				{/if}
 				{#if canExportWord}
 					<!-- AGENT 驱动：点击后打开 AGENT 面板并预填驱动指令（L2Word 五阶段，公式落地 MathType） -->
-					<Menu.Item value="export-word" class={menuBarItemClass}><Menu.ItemText>导出 Word (MathType)…</Menu.ItemText></Menu.Item>
+					<Menu.Item value="export-word" class={menuBarItemClass}
+						><Menu.ItemText>{m.menubar_export_word_math_type()}</Menu.ItemText></Menu.Item
+					>
 				{/if}
 				<!-- under File, where Word and Google Docs keep version history and writers look first -->
 				{#if canLocalHistory}

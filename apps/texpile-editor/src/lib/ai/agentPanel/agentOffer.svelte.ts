@@ -1,6 +1,7 @@
 // Which agents the Agent tab's menu offers: the ones ticked in Preferences, and until anything is ticked there, the
 // ones installed. Nothing ticked turns the tab off
 import { settings } from '$lib/settings';
+import { aiRunPermitted } from '$lib/ai/aiPermission.svelte';
 import { PANEL_PRESETS } from './agentNames';
 import { installedAgents } from './installedAgents.svelte';
 import type { PanelAgent } from './agentPanel.types';
@@ -16,7 +17,7 @@ export function panelAgentsTicked(): PanelAgent[] {
 
 /** the tab hidden: everything unticked, or all AI turned off */
 export function panelTabOff(): boolean {
-	return settings.current.aiOff || settings.current.agentPanelAgents?.length === 0;
+	return !aiRunPermitted() || settings.current.agentPanelAgents?.length === 0;
 }
 
 /** the ticked list with one agent ticked or not, in the order Preferences lists them */

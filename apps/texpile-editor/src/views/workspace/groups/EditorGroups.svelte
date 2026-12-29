@@ -312,7 +312,7 @@
 			}}
 		>
 			<FilePlus class="size-5 opacity-50" />
-			<span>打开文件开始写作</span>
+			<span>{m.ws_empty_open_file()}</span>
 		</div>
 	{:else}
 		<div

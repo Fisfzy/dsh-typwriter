@@ -9,24 +9,29 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
-	onMount(() => {
-		const api = (window as unknown as { texpileAgent?: { modelInfo?: () => Promise<ModelInfo> } }).texpileAgent;
+	function load(): void {
+		const api = (
+			window as unknown as { texpileAgent?: { modelInfo?: (purpose?: 'selectionEdit') => Promise<ModelInfo & { error?: string }> } }
+		).texpileAgent;
 		if (!api?.modelInfo) {
 			loading = false;
-			error = m.prefs_ai_model_failed({ agent: 'DSH', error: 'model catalog unavailable' });
+			error = m.prefs_ai_model_failed({ agent: 'DSH', error: m.prefs_ai_model_catalog_unsupported() });
 			return;
 		}
+		loading = true;
+		error = null;
 		void api
-			.modelInfo()
+			.modelInfo('selectionEdit')
 			.then((result) => {
-				if (!result?.ok) throw new Error('model catalog unavailable');
+				if (!result || result.ok === false) throw new Error(result?.error || 'model catalog unavailable');
 				models = result.models ?? [];
 			})
 			.catch((cause: unknown) => {
 				error = m.prefs_ai_model_failed({ agent: 'DSH', error: cause instanceof Error ? cause.message : String(cause) });
 			})
 			.finally(() => (loading = false));
-	});
+	}
+	onMount(load);
 
 	const selected = $derived(
 		settings.current.selectionEditModel
@@ -50,6 +55,7 @@
 	<p class="text-muted mt-1 text-xs leading-relaxed">{m.prefs_ai_selection_model_hint()}</p>
 	{#if error}
 		<p class="text-warning-ink mt-1 text-xs">{error}</p>
+		<button type="button" class="btn btn-xs preset-tonal mt-1 text-xs" onclick={load}>{m.agent_panel_try_again()}</button>
 	{/if}
 </div>
 <select

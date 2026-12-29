@@ -1,6 +1,7 @@
 <script lang="ts">
 	// 圈选画布的工具条：两种定位（框选/点击定位）+ 三种辅助标注 + 清除/意图/退出。
 	import { ArrowUpRight, Crosshair, Eraser, LoaderCircle, Pencil, Send, SquareDashed, Type, X } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages';
 
 	type Mode = 'region' | 'locate' | 'annotate';
 	type Tool = 'pen' | 'arrow' | 'text';
@@ -28,16 +29,16 @@
 >
 	<button
 		class="btn-icon btn-icon-sm {mode === 'region' ? 'preset-filled-primary-500' : ''}"
-		aria-label="框选区域"
-		title="框选区域：画一个框，发送时自动定位到源码"
+		aria-label={m.canvas_tool_box()}
+		title={m.canvas_tool_box_tip()}
 		onclick={() => onSwitch('region')}
 	>
 		<SquareDashed class="size-4" />
 	</button>
 	<button
 		class="btn-icon btn-icon-sm {mode === 'locate' ? 'preset-filled-primary-500' : ''}"
-		aria-label="点击定位"
-		title="点击定位：在预览上点区域的左上角、再点右下角"
+		aria-label={m.canvas_tool_locate()}
+		title={m.canvas_tool_locate_tip()}
 		onclick={() => onSwitch('locate')}
 	>
 		<Crosshair class="size-4" />
@@ -45,8 +46,8 @@
 	<span class="bg-surface-300-700 mx-0.5 h-4 w-px"></span>
 	<button
 		class="btn-icon btn-icon-sm {mode === 'annotate' && tool === 'pen' ? 'preset-filled-primary-500' : ''}"
-		aria-label="画笔标注"
-		title="画笔标注"
+		aria-label={m.canvas_tool_pen()}
+		title={m.canvas_tool_pen()}
 		onclick={() => {
 			onTool('pen');
 			onSwitch('annotate');
@@ -56,8 +57,8 @@
 	</button>
 	<button
 		class="btn-icon btn-icon-sm {mode === 'annotate' && tool === 'arrow' ? 'preset-filled-primary-500' : ''}"
-		aria-label="箭头标注"
-		title="箭头标注"
+		aria-label={m.canvas_tool_arrow()}
+		title={m.canvas_tool_arrow()}
 		onclick={() => {
 			onTool('arrow');
 			onSwitch('annotate');
@@ -67,8 +68,8 @@
 	</button>
 	<button
 		class="btn-icon btn-icon-sm {mode === 'annotate' && tool === 'text' ? 'preset-filled-primary-500' : ''}"
-		aria-label="文字标注"
-		title="文字标注"
+		aria-label={m.canvas_tool_text()}
+		title={m.canvas_tool_text()}
 		onclick={() => {
 			onTool('text');
 			onSwitch('annotate');
@@ -77,24 +78,24 @@
 		<Type class="size-4" />
 	</button>
 	<span class="bg-surface-300-700 mx-0.5 h-4 w-px"></span>
-	<button class="btn-icon btn-icon-sm" aria-label="清除标注" title="清除标注" onclick={onClear}>
+	<button class="btn-icon btn-icon-sm" aria-label={m.canvas_tool_clear()} title={m.canvas_tool_clear()} onclick={onClear}>
 		<Eraser class="size-4" />
 	</button>
 	<button
 		class="btn btn-sm preset-filled-primary-500 ml-1 gap-1 px-2 text-xs"
 		disabled={busy || !pageReady || (mode === 'locate' && collected < 2)}
 		onclick={onIntent}
-		aria-label="定位到源码并填写意图"
-		title="定位到源码并填写意图"
+		aria-label={m.canvas_tool_intent_desc()}
+		title={m.canvas_tool_intent_desc()}
 	>
 		{#if busy}
 			<LoaderCircle class="size-3.5 animate-spin" />
 		{:else}
 			<Send class="size-3.5" />
 		{/if}
-		意图
+		{m.canvas_intent_label()}
 	</button>
-	<button class="btn-icon btn-icon-sm ml-0.5" aria-label="退出圈选模式" title="退出圈选模式" onclick={onDismiss}>
+	<button class="btn-icon btn-icon-sm ml-0.5" aria-label={m.canvas_tool_exit()} title={m.canvas_tool_exit()} onclick={onDismiss}>
 		<X class="size-4" />
 	</button>
 </div>

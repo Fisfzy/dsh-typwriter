@@ -16,6 +16,7 @@ import type { AppSettings } from '$lib/settings';
 type AgentBridge = {
 	/** The plugin's text runner, unlike general chat, does not execute agent tools. */
 	supportsPaperProposals?: boolean;
+	paperProposalStatus?: () => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
 	run(
 		id: string,
 		prompt: string,

@@ -27,6 +27,11 @@
 	import { versionSchemeOf } from '$lib/files/identity/versionUris';
 	import { HISTORY_PANEL_WIDTH } from '$lib/workspace/paneGeometry';
 	import { documentControls as controlsSlot } from '$lib/preview/documentControls.svelte';
+	import { panelTabOff } from '$lib/ai/agentPanel/agentOffer.svelte';
+	import { aiRunPermitted } from '$lib/ai/aiPermission.svelte';
+	import { canProposePaperEdit } from '$lib/languages/typst/preview/agentCanvas/agentCanvasTurn';
+	import { paperProposalActionLabel, paperProposalTooltip } from '$lib/languages/typst/preview/agentCanvas/paperProposalCapability.svelte';
+	import PaperProposalStatusNote from '$lib/languages/typst/preview/agentCanvas/PaperProposalStatusNote.svelte';
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the pipelines are structural here
 	type Any = any;
@@ -61,7 +66,13 @@
 
 	// 标题栏「AGENT 对话」：把底部面板切到 Agent 页。BottomDock 自己持有 view，靠这个请求对齐
 	$effect(() => {
-		if (termDock?.agentRequest) {
+		if (!termDock) return;
+		if (panelTabOff() || !aiRunPermitted()) {
+			if (termDock.agentRequest) termDock.agentRequest = false;
+			if (dockView === 'agent') dockView = termDock.available ? 'terminal' : 'problems';
+			return;
+		}
+		if (termDock.agentRequest) {
 			dockView = 'agent';
 			termDock.agentRequest = false;
 		}
@@ -158,22 +169,24 @@
 </script>
 
 {#snippet documentControls(compact = false)}
-	{#if mainIsTypst && !fileMode.current}
-		<!-- 圈选 AI：常驻入口，不依赖预览工具栏（预览没开时点它 = 开预览 + 进圈选） -->
-		<div class="mr-2 flex items-center">
+	{#if mainIsTypst && !fileMode.current && !panelTabOff()}
+		<!-- 圈选生成修改建议：常驻入口，不依赖预览工具栏（预览没开时点它 = 开预览 + 进圈选） -->
+		<div class="mr-2 flex items-center gap-1">
 			<button
 				class="btn btn-sm gap-1 px-2 text-xs {agentCanvas.armed ? 'preset-filled-primary-500' : 'preset-tonal'}"
 				aria-pressed={agentCanvas.armed}
-				aria-label="圈选让 AI 修改"
-				title="圈选让 AI 修改：在预览上圈一块，AI 直接改源码"
+				aria-label={paperProposalActionLabel()}
+				title={paperProposalTooltip()}
+				disabled={!canProposePaperEdit()}
 				onclick={() => {
 					agentCanvas.armed = true;
 					if (!layout.pdfPaneOpen || layout.pdfPopout) layout.setPdfPaneOpen(true);
 				}}
 			>
 				<SquareDashedMousePointer class="size-3.5 shrink-0" />
-				{#if !compact}圈选 AI{/if}
+				{#if !compact}{paperProposalActionLabel()}{/if}
 			</button>
+			<PaperProposalStatusNote />
 		</div>
 	{/if}
 	{#if fileMode.current && hasViewToggle(livePane.loadedPath, livePane.kind, guest)}
@@ -290,7 +303,7 @@
 				style="grid-column: 2; grid-row: 2 / -1"
 			/>
 		{/if}
-		{#if layout.agentPaneOpen && !fileMode.current}
+		{#if layout.agentPaneOpen && !fileMode.current && !panelTabOff()}
 			<AgentPane
 				width={layout.agentPaneWidth}
 				onStartResize={layout.startAgentResize}

@@ -6,6 +6,8 @@
 	import { closeAgentEditCard, agentEditCard, agentEditService } from './agentSelectionEdit.svelte';
 	import { editorViewStore } from '$lib/stores/editorStore';
 	import { setPmCommentPending } from '$lib/editor/visual/extensions/pmComments';
+	import { m } from '$lib/paraglide/messages';
+	import { localizeMainError } from '$lib/i18n/mainErrorText';
 
 	const EDGE = 8;
 	let card = $state<HTMLDivElement | null>(null);
@@ -42,7 +44,7 @@
 		try {
 			const error = await service.send(text);
 			if (error) {
-				toaster.error({ title: error, duration: 6000 });
+				toaster.error({ title: localizeMainError(error), duration: 6000 });
 				return;
 			}
 			prompt = '';
@@ -63,12 +65,17 @@
 		bind:this={card}
 		data-keep-caret
 		role="dialog"
-		aria-label="AGENT 修改选中内容"
+		aria-label={m.agent_edit_dialog_aria()}
 		class="bg-surface-50-950 border-surface-300-700 z-dropdown card fixed w-max max-w-[calc(100vw-16px)] min-w-96 border shadow-lg"
 		style="left: {placed?.x ?? open.anchor.left}px; top: {placed?.y ?? open.anchor.bottom}px; opacity: {placed?.for === open ? 1 : 0}"
 	>
 		<div class="text-muted truncate px-3 pt-1.5 text-[11px]" title={open.snippet}>
-			将交给 AGENT 修改：{open.region.file.split(/[\\/]/).pop()} L{open.region.fromLine}–{open.region.toLine} · {open.snippet.slice(0, 40)}
+			{m.agent_edit_target_line({
+				file: open.region.file.split(/[\\/]/).pop() ?? open.region.file,
+				from: open.region.fromLine,
+				to: open.region.toLine,
+				snippet: open.snippet.slice(0, 40)
+			})}
 		</div>
 		<form
 			class="flex items-center gap-2 px-3 py-2"
@@ -79,7 +86,7 @@
 		>
 			<input
 				class="min-w-0 flex-1 bg-transparent text-sm outline-none"
-				placeholder="告诉 AGENT 怎么改这段内容…"
+				placeholder={m.agent_edit_placeholder()}
 				bind:value={prompt}
 				bind:this={input}
 				disabled={sending}
@@ -88,7 +95,7 @@
 				type="submit"
 				class="btn-icon btn-icon-sm preset-tonal shrink-0 rounded-full"
 				disabled={!prompt.trim() || sending}
-				aria-label="发送给 AGENT"
+				aria-label={m.agent_panel_send()}
 			>
 				{#if sending}
 					<LoaderCircle class="size-4 animate-spin" />
