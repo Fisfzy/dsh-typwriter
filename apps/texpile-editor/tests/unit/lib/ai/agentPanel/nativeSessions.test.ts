@@ -35,7 +35,16 @@ beforeEach(() => {
 	vi.stubGlobal('texpileSession', gateway);
 	list = [
 		{ sessionId: 'chat-new', updatedAt: 20, cwd: '/paper', title: 'newest', agent: 'claude', model: null, launched: true },
-		{ sessionId: 'chat-old', updatedAt: 10, cwd: '/paper', title: 'older', agent: 'antigravity', model: 'gemini-x', reasoningEffort: 'medium', launched: true },
+		{
+			sessionId: 'chat-old',
+			updatedAt: 10,
+			cwd: '/paper',
+			title: 'older',
+			agent: 'antigravity',
+			model: 'gemini-x',
+			reasoningEffort: 'medium',
+			launched: true
+		},
 		{ sessionId: 'other-1', updatedAt: 30, cwd: '/other', title: 'other paper', agent: 'claude', launched: true }
 	];
 });

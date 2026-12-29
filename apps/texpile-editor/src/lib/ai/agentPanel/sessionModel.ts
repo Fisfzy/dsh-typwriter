@@ -93,9 +93,7 @@ export function modelOptionGroups(models: ModelEntry[], current?: ModelSelection
 	});
 }
 
-export type ModelUpdateResult =
-	| ({ ok: true; current: ModelSelection } & Omit<LiveChatSwitch, 'selected'>)
-	| { ok: false; error: string };
+export type ModelUpdateResult = ({ ok: true; current: ModelSelection } & Omit<LiveChatSwitch, 'selected'>) | { ok: false; error: string };
 
 function patchFields(patch: Partial<ModelSelection>): { model: boolean; effort: boolean } {
 	return { model: patch.provider !== undefined || patch.model !== undefined, effort: 'reasoningEffort' in patch };

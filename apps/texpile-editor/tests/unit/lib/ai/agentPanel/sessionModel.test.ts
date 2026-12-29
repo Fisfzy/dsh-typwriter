@@ -56,7 +56,15 @@ describe('updateSessionModel', () => {
 			newAgent: 'p2',
 			nextSessionId: 'draft-2'
 		}));
-		const base = { agent: 'dsh' as const, native: true, current: cur, patch: { provider: 'p2' }, sessionId: 'draft-1', launched: true, selectSessionModel };
+		const base = {
+			agent: 'dsh' as const,
+			native: true,
+			current: cur,
+			patch: { provider: 'p2' },
+			sessionId: 'draft-1',
+			launched: true,
+			selectSessionModel
+		};
 		// DSH's host would change the launched chat's own model: there only the default moves
 		const dsh = await updateSessionModel(base);
 		expect(dsh).toEqual({ ok: true, current: cur });

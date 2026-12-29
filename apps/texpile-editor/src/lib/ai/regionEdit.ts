@@ -65,15 +65,30 @@ export function usesTempAgent(): boolean {
 	return api() !== null && regionEditTarget() === 'temp';
 }
 
-type Pending = {
-	editId: string;
-	scope: RegionScope;
-	paperRoot: string;
-	before: string | null;
+/** 一处在跑或等确认的圈选；closed / shown 随进度变，只经这里的方法改 */
+class Pending {
 	/** 已确认保留/回退（或取消）：之后的轮询结果、toast 关闭都不再理会 */
-	closed: boolean;
-	shown: string;
-};
+	closed = false;
+	/** 右下角此刻挂着的是哪条提示（'' = 没挂）：同一状态不重复弹 */
+	shown = '';
+	constructor(
+		readonly editId: string,
+		readonly scope: RegionScope,
+		readonly paperRoot: string,
+		readonly before: string | null
+	) {}
+
+	close(): void {
+		this.closed = true;
+	}
+	/** 宿主没办成（断连、重启）：留在原地，用户还能再点一次 */
+	reopen(): void {
+		this.closed = false;
+	}
+	markShown(key: string): void {
+		this.shown = key;
+	}
+}
 
 let pending: Pending | null = null;
 
@@ -177,122 +192,138 @@ function note(type: 'success' | 'info' | 'error', title: string, description = '
 	toast({ type, title, description, duration: type === 'error' ? 8000 : 3000, closable: true });
 }
 
-	function filesText(files: RegionEditFile[]): string {
-		const status = (f: RegionEditFile): string =>
-			f.status === 'created' ? m.region_edit_file_created() : f.status === 'deleted' ? m.region_edit_file_deleted() : `+${f.added} −${f.removed}`;
-		return files
-			.slice(0, 3)
-			.map((f) => `${baseName(f.path)} ${status(f)}`)
-			.join(', ');
-	}
+/** 一个改动文件在提示里的样子：新建 / 删除，或增删行数 */
+function fileStatus(f: RegionEditFile): string {
+	if (f.status === 'created') return m.region_edit_file_created();
+	if (f.status === 'deleted') return m.region_edit_file_deleted();
+	return `+${f.added} −${f.removed}`;
+}
 
-	async function finish(p: Pending, keep: boolean, files: RegionEditFile[] = []): Promise<void> {
-		if (p.closed) return;
-		p.closed = true;
-		const a = api();
-		try {
-			const r = a ? await a.regionEditFinish(p.editId, keep) : { ok: false, error: m.region_edit_host_unavailable() };
-			if (!r.ok) {
-				p.closed = false;
-				note('error', keep ? m.region_edit_keep_failed() : m.region_edit_revert_failed(), r.error ?? '');
-				return;
-			}
-			const touched = [p.scope.file, ...files.map((f) => absolute(p.paperRoot, f.path)), ...(r.reverted ?? []).map((f) => absolute(p.paperRoot, f))];
-			if (!keep) await refreshBuffers(touched);
-			note('success', keep ? m.region_edit_kept() : m.region_edit_reverted(), where(p.scope));
-		} catch (e) {
-			p.closed = false;
-			note('error', m.region_edit_operation_failed(), e instanceof Error ? e.message : String(e));
+function filesText(files: RegionEditFile[]): string {
+	return files
+		.slice(0, 3)
+		.map((f) => `${baseName(f.path)} ${fileStatus(f)}`)
+		.join(', ');
+}
+
+async function finish(p: Pending, keep: boolean, files: RegionEditFile[] = []): Promise<void> {
+	if (p.closed) return;
+	p.close();
+	const a = api();
+	try {
+		const r = a ? await a.regionEditFinish(p.editId, keep) : { ok: false, error: m.region_edit_host_unavailable() };
+		if (!r.ok) {
+			p.reopen();
+			note('error', keep ? m.region_edit_keep_failed() : m.region_edit_revert_failed(), r.error ?? '');
 			return;
-		} finally {
-			if (p.closed && pending === p) pending = null;
 		}
+		const touched = [
+			p.scope.file,
+			...files.map((f) => absolute(p.paperRoot, f.path)),
+			...(r.reverted ?? []).map((f) => absolute(p.paperRoot, f))
+		];
+		if (!keep) await refreshBuffers(touched);
+		note('success', keep ? m.region_edit_kept() : m.region_edit_reverted(), where(p.scope));
+	} catch (e) {
+		p.reopen();
+		note('error', m.region_edit_operation_failed(), e instanceof Error ? e.message : String(e));
+		return;
+	} finally {
+		if (p.closed && pending === p) pending = null;
 	}
+}
 
-	function showWorking(p: Pending, s: RegionEditStatus): void {
-		p.shown = 'working';
-		const intent = p.scope.intent.trim().slice(0, 40);
-		toast({
-			type: 'loading',
-			title: m.region_edit_working_title(),
-			description: `${intent ? `${where(p.scope)} · ${intent}` : where(p.scope)}\n${modelText(s)}`,
-			duration: 0,
-			closable: false,
-			action: {
+function showWorking(p: Pending, s: RegionEditStatus): void {
+	p.markShown('working');
+	const intent = p.scope.intent.trim().slice(0, 40);
+	toast({
+		type: 'loading',
+		title: m.region_edit_working_title(),
+		description: `${intent ? `${where(p.scope)} · ${intent}` : where(p.scope)}\n${modelText(s)}`,
+		duration: 0,
+		closable: false,
+		action: {
+			label: m.ai_refine_cancel(),
+			onClick: () => {
+				endTurn(p.editId, 'cancelled');
+				void finish(p, false);
+			}
+		}
+	});
+}
+
+function showAttention(p: Pending, s: RegionEditStatus): void {
+	const key = `attention:${s.reason}`;
+	if (p.shown === key) return;
+	p.markShown(key);
+	const screen = s.screen?.length
+		? `: ${s.screen
+				.map((l) => l.trim())
+				.filter(Boolean)
+				.slice(0, 2)
+				.join(' / ')
+				.slice(0, 90)}`
+		: '';
+	const hint =
+		s.reason === 'terminal-prompt' ? `${m.region_edit_attention_hint_prompt()}${screen}` : m.region_edit_attention_hint_permission();
+	toast({
+		type: 'warning',
+		title: m.region_edit_attention_title(),
+		description: `${hint}${m.region_edit_attention_tail()}`,
+		duration: 0,
+		closable: false,
+		action: {
+			label: m.region_edit_open_in_orca(),
+			onClick: () => {
+				p.markShown('');
+				void api()?.regionEditOpen(p.editId);
+			}
+		},
+		meta: {
+			secondary: {
 				label: m.ai_refine_cancel(),
 				onClick: () => {
 					endTurn(p.editId, 'cancelled');
 					void finish(p, false);
 				}
 			}
-		});
-	}
+		}
+	});
+}
 
-	function showAttention(p: Pending, s: RegionEditStatus): void {
-		const key = `attention:${s.reason}`;
-		if (p.shown === key) return;
-		p.shown = key;
-		const screen = s.screen?.length ? `: ${s.screen.map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' / ').slice(0, 90)}` : '';
-		const hint =
-			s.reason === 'terminal-prompt' ? `${m.region_edit_attention_hint_prompt()}${screen}` : m.region_edit_attention_hint_permission();
-		toast({
-			type: 'warning',
-			title: m.region_edit_attention_title(),
-			description: `${hint}${m.region_edit_attention_tail()}`,
-			duration: 0,
-			closable: false,
-			action: {
-				label: m.region_edit_open_in_orca(),
-				onClick: () => {
-					p.shown = '';
-					void api()?.regionEditOpen(p.editId);
-				}
-			},
-			meta: {
-				secondary: {
-					label: m.ai_refine_cancel(),
-					onClick: () => {
-						endTurn(p.editId, 'cancelled');
-						void finish(p, false);
-					}
-				}
-			}
-		});
-	}
-
-	function showResult(p: Pending, s: RegionEditStatus, outside: string | null): void {
-		p.shown = 'result';
-		const reply = (s.lastMessage ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-		const changed = s.files.length > 0;
-		const failed = s.state === 'failed';
-		const why = s.reason === 'timeout' ? m.region_edit_reason_timeout() : s.reason === 'terminal-closed' ? m.region_edit_reason_closed() : '';
-		const lines = [
-			outside,
-			changed ? filesText(s.files) : m.region_edit_no_files_changed(),
-			reply ? `AGENT: ${reply}` : '',
-			failed && why ? `(${why})` : ''
-		].filter(Boolean);
-		const keepAction = {
-			label: changed ? m.region_edit_keep() : m.region_edit_close(),
-			onClick: () => void finish(p, true, s.files)
-		};
-		toast({
-			type: failed ? 'error' : outside ? 'warning' : 'success',
-			title: failed ? m.region_edit_turn_failed() : outside ? m.region_edit_outside_title() : m.region_edit_done_title(),
-			description: lines.join('\n'),
-			duration: 0,
-			closable: false,
-			action: keepAction,
-			...(changed ? { meta: { secondary: { label: m.region_edit_revert(), onClick: () => void finish(p, false, s.files) } } } : {})
-		});
-	}
+function showResult(p: Pending, s: RegionEditStatus, outside: string | null): void {
+	p.markShown('result');
+	const reply = (s.lastMessage ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+	const changed = s.files.length > 0;
+	const failed = s.state === 'failed';
+	const why = s.reason === 'timeout' ? m.region_edit_reason_timeout() : s.reason === 'terminal-closed' ? m.region_edit_reason_closed() : '';
+	const lines = [
+		outside,
+		changed ? filesText(s.files) : m.region_edit_no_files_changed(),
+		reply ? `AGENT: ${reply}` : '',
+		failed && why ? `(${why})` : ''
+	].filter(Boolean);
+	const keepAction = {
+		label: changed ? m.region_edit_keep() : m.region_edit_close(),
+		onClick: () => void finish(p, true, s.files)
+	};
+	toast({
+		type: failed ? 'error' : outside ? 'warning' : 'success',
+		title: failed ? m.region_edit_turn_failed() : outside ? m.region_edit_outside_title() : m.region_edit_done_title(),
+		description: lines.join('\n'),
+		duration: 0,
+		closable: false,
+		action: keepAction,
+		...(changed ? { meta: { secondary: { label: m.region_edit_revert(), onClick: () => void finish(p, false, s.files) } } } : {})
+	});
+}
 
 async function watch(p: Pending): Promise<void> {
 	const a = api();
 	for (;;) {
 		await new Promise((r) => setTimeout(r, POLL_MS));
 		if (p.closed || !a) return;
-		let s: RegionEditStatus | null = null;
+		let s: RegionEditStatus | null;
 		try {
 			s = await a.regionEditStatus(p.editId);
 		} catch {
@@ -301,7 +332,7 @@ async function watch(p: Pending): Promise<void> {
 		if (p.closed) return;
 		if (!s || !s.ok) {
 			// 宿主重启或写作台被关掉：临时 AGENT 已被宿主收掉，改动保持原样
-			p.closed = true;
+			p.close();
 			if (pending === p) pending = null;
 			endTurn(p.editId, 'failed', m.region_edit_gone_error());
 			note('error', m.region_edit_ended_title(), m.region_edit_ended_note());
@@ -339,7 +370,7 @@ export async function startTempRegionEdit(scope: RegionScope, prompt: string, pa
 	const before = await readDisk(scope.file);
 	const started = await a.regionEdit({ cwd: paperRoot, text: prompt });
 	if (!started?.ok) throw new Error(started?.error || m.region_edit_start_failed());
-	const p: Pending = { editId: started.editId, scope, paperRoot, before, closed: false, shown: '' };
+	const p = new Pending(started.editId, scope, paperRoot, before);
 	pending = p;
 	showWorking(p, started);
 	void watch(p);

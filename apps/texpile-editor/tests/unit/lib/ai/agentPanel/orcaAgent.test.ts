@@ -69,7 +69,11 @@ describe('orcaAgent: what the panel shares with the Orca shim', () => {
 		insideOrca();
 		const seen: unknown[] = [];
 		window.addEventListener('typwriter:agent-selected', (e) => seen.push((e as CustomEvent).detail));
-		announceAgentSelected('Codex', { selected: { provider: 'codex', model: null, reasoningEffort: null }, switchedAgentOnLiveSession: true, nextSessionId: 'draft-2' });
+		announceAgentSelected('Codex', {
+			selected: { provider: 'codex', model: null, reasoningEffort: null },
+			switchedAgentOnLiveSession: true,
+			nextSessionId: 'draft-2'
+		});
 		expect(win.__TYPWRITER_ACTIVE_AGENT_NAME__).toBe('Codex');
 		expect(seen).toEqual([
 			{ selected: { provider: 'codex', model: null, reasoningEffort: null }, switchedAgentOnLiveSession: true, nextSessionId: 'draft-2' }

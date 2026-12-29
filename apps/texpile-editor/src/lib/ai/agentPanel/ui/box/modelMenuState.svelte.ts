@@ -86,7 +86,10 @@ export class ModelMenuState {
 		const onExternalSelect = (e: Event): void => {
 			const provider = (e as CustomEvent<{ provider?: string } | null>).detail?.provider;
 			if (!provider || !this.modelData) return;
-			(e as Event & { __twHandled?: boolean }).__twHandled = true;
+			// the mark lives on the event itself (the shim reads it off there); taken through a local so the
+			// handler's own parameter stays untouched
+			const handled = e as Event & { __twHandled?: boolean };
+			handled.__twHandled = true;
 			void this.applyModel({ provider });
 		};
 		window.addEventListener(EXTERNAL_SELECT_AGENT_EVENT, onExternalSelect);

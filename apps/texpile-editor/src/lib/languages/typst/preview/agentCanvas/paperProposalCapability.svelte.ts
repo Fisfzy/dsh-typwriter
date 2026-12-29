@@ -51,13 +51,7 @@ function currentContext(): ProbeContext {
 }
 
 function sameContext(a: ProbeContext, b: ProbeContext): boolean {
-	return (
-		a.bridge === b.bridge &&
-		a.host === b.host &&
-		a.root === b.root &&
-		a.revision === b.revision &&
-		a.regionTarget === b.regionTarget
-	);
+	return a.bridge === b.bridge && a.host === b.host && a.root === b.root && a.revision === b.revision && a.regionTarget === b.regionTarget;
 }
 
 function applyDisabled(): void {

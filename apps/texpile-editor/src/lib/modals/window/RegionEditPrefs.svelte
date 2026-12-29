@@ -72,7 +72,12 @@
 		if (!provider) return;
 		const same = provider === d?.provider;
 		updateSettings({
-			regionEditModel: { mode: 'custom', provider, model: same ? (d?.model ?? null) : null, reasoningEffort: same ? (d?.reasoningEffort ?? null) : null }
+			regionEditModel: {
+				mode: 'custom',
+				provider,
+				model: same ? (d?.model ?? null) : null,
+				reasoningEffort: same ? (d?.reasoningEffort ?? null) : null
+			}
 		} as never);
 	}
 
@@ -120,21 +125,33 @@
 			</div>
 			<div class="flex shrink-0 flex-col items-end gap-2">
 				<div class="flex gap-1">
-					<button class="btn btn-xs {pref.mode === 'follow' ? 'preset-filled-primary-500' : 'preset-tonal'}" onclick={() => setMode('follow')}
-						>{m.region_prefs_follow()}</button
+					<button
+						class="btn btn-xs {pref.mode === 'follow' ? 'preset-filled-primary-500' : 'preset-tonal'}"
+						onclick={() => setMode('follow')}>{m.region_prefs_follow()}</button
 					>
-					<button class="btn btn-xs {pref.mode === 'custom' ? 'preset-filled-primary-500' : 'preset-tonal'}" onclick={() => setMode('custom')}
-						>{m.region_prefs_custom()}</button
+					<button
+						class="btn btn-xs {pref.mode === 'custom' ? 'preset-filled-primary-500' : 'preset-tonal'}"
+						onclick={() => setMode('custom')}>{m.region_prefs_custom()}</button
 					>
 				</div>
 				{#if pref.mode === 'custom'}
 					{#if groups.length}
-						<select class="select w-56 text-xs" aria-label={m.region_prefs_agent_label()} value={pref.provider} onchange={(e) => setProvider(e.currentTarget.value)}>
+						<select
+							class="select w-56 text-xs"
+							aria-label={m.region_prefs_agent_label()}
+							value={pref.provider}
+							onchange={(e) => setProvider(e.currentTarget.value)}
+						>
 							{#each groups as g (g.id)}
 								<option value={g.id}>{g.name}</option>
 							{/each}
 						</select>
-						<select class="select w-56 text-xs" aria-label={m.region_prefs_model_title()} value={pref.model ?? ''} onchange={(e) => setModel(e.currentTarget.value)}>
+						<select
+							class="select w-56 text-xs"
+							aria-label={m.region_prefs_model_title()}
+							value={pref.model ?? ''}
+							onchange={(e) => setModel(e.currentTarget.value)}
+						>
 							<option value="">{m.agent_model_default_name()}</option>
 							{#each models as x (x.id)}
 								<option value={x.id}>{x.name}</option>
@@ -154,7 +171,8 @@
 							</select>
 						{/if}
 					{:else}
-						<span class="text-muted text-xs">{loadError ? m.region_prefs_load_failed({ error: loadError }) : m.region_prefs_loading()}</span>
+						<span class="text-muted text-xs">{loadError ? m.region_prefs_load_failed({ error: loadError }) : m.region_prefs_loading()}</span
+						>
 					{/if}
 				{/if}
 			</div>

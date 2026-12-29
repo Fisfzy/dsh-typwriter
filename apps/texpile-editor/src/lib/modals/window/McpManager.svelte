@@ -139,7 +139,12 @@
 
 		{#if !orca}
 			<div class="mt-2 flex flex-wrap items-center gap-1">
-				<input class="input w-28 text-xs" placeholder={m.mcp_mgr_name_placeholder()} aria-label={m.mcp_mgr_name_label()} bind:value={name} />
+				<input
+					class="input w-28 text-xs"
+					placeholder={m.mcp_mgr_name_placeholder()}
+					aria-label={m.mcp_mgr_name_label()}
+					bind:value={name}
+				/>
 				<input
 					class="input min-w-40 flex-1 text-xs"
 					placeholder="http://127.0.0.1:23119/…/mcp"

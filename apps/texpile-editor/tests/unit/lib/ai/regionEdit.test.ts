@@ -132,7 +132,12 @@ it('runs the edit, brings the change in, asks keep or revert, and reverting clos
 		await vi.waitFor(() => expect(last().title).toBe('圈选修改完成'));
 		expect(host.writeText).toHaveBeenCalledWith('/paper/main.typ', disk);
 		expect(ends).toMatchObject([{ type: 'turn/end', sessionId: 'region-1', regionEdit: true }]);
-		expect(last()).toMatchObject({ type: 'success', closable: false, action: { label: '确认保留' }, meta: { secondary: { label: '回退' } } });
+		expect(last()).toMatchObject({
+			type: 'success',
+			closable: false,
+			action: { label: '确认保留' },
+			meta: { secondary: { label: '回退' } }
+		});
 		expect(last().description).toContain('main.typ +1 −1');
 		expect(last().description).toContain('AGENT: SPIKE-DONE');
 
@@ -169,7 +174,11 @@ it('an agent waiting in its terminal can be opened in Orca or cancelled', async 
 	window.addEventListener('typwriter:agent-turn-end', onEnd);
 	try {
 		await startTempRegionEdit(scope, 'edit', '/paper');
-		next = status({ state: 'attention', reason: 'terminal-prompt', screen: ['WARNING: Claude Code running in Bypass Permissions mode', '  ❯ No, exit'] });
+		next = status({
+			state: 'attention',
+			reason: 'terminal-prompt',
+			screen: ['WARNING: Claude Code running in Bypass Permissions mode', '  ❯ No, exit']
+		});
 		await vi.advanceTimersByTimeAsync(1000);
 		await vi.waitFor(() => expect(last().title).toBe('临时 AGENT 在等你处理'));
 		expect(last().description).toContain('Bypass Permissions mode');
