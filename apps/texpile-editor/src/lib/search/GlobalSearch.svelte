@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy, tick } from 'svelte';
 	import { tip } from '$lib/components/tooltip.svelte';
 	import { Search, X, ChevronDown, ChevronRight, FileText } from '@lucide/svelte';
 	import ReplaceAll from '@lucide/svelte/icons/replace-all';
@@ -34,6 +35,8 @@
 	let error = $state<string | null>(null);
 	let collapsed = $state<Record<string, boolean>>({});
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let sequence = 0;
+	let destroyed = false;
 	let inputEl = $state<HTMLInputElement | null>(null);
 	let showReplace = $state(false);
 	let replacement = $state('');
@@ -61,29 +64,43 @@
 			: m.globalsearch_files_count_other({ count: results.length })
 	);
 
-	async function runSearch() {
-		const q = query.trim();
-		if (!q || !root) {
-			results = [];
-			truncated = false;
-			error = null;
-			return;
-		}
-		searching = true;
-		const res = await fileService.search(root, q, { caseSensitive: options.caseSensitive, regex: options.regexp });
-		const test = searchLineTest(q, { caseSensitive: options.caseSensitive, regex: options.regexp });
-		results = test ? overlayUnsaved(res.results, collabHost.unsavedFiles(), root, test) : res.results;
-		truncated = res.truncated;
-		error = res.error ?? null;
-		searching = false;
-	}
-	// debounced re-search on query/option changes; the void reads register the deps
-	$effect(() => {
-		void query;
-		void options;
+	// The file service has no cancellation hook. Invalidate immediately, including during
+	// the debounce window, and keep the disk search and unsaved overlay on the same inputs.
+	function scheduleSearch(immediate = false) {
+		if (destroyed) return;
 		clearTimeout(timer);
-		timer = setTimeout(runSearch, 250);
-		return () => clearTimeout(timer);
+		const request = ++sequence;
+		const q = query.trim();
+		const folder = root;
+		const flags = { caseSensitive: options.caseSensitive, regex: options.regexp };
+		results = [];
+		truncated = false;
+		error = null;
+		searching = !!q && !!folder;
+		if (!q || !folder) return;
+
+		async function runSearch() {
+			try {
+				const res = await fileService.search(folder, q, flags);
+				if (request !== sequence) return;
+				const test = searchLineTest(q, flags);
+				results = test ? overlayUnsaved(res.results, collabHost.unsavedFiles(), folder, test) : res.results;
+				truncated = res.truncated;
+				error = res.error ?? null;
+			} catch (err) {
+				if (request === sequence) error = err instanceof Error ? err.message : String(err);
+			} finally {
+				if (request === sequence) searching = false;
+			}
+		}
+		if (immediate) void runSearch();
+		else timer = setTimeout(runSearch, 250);
+	}
+	$effect(() => scheduleSearch());
+	onDestroy(() => {
+		destroyed = true;
+		sequence++;
+		clearTimeout(timer);
 	});
 
 	const spec = $derived<ReplaceSpec>({
@@ -127,7 +144,7 @@
 
 	function toggleReplace(): void {
 		showReplace = !showReplace;
-		if (showReplace) setTimeout(() => replaceEl?.focus(), 0);
+		if (showReplace) void tick().then(() => replaceEl?.focus());
 	}
 
 	/** asks first, since other files are rewritten on disk */
@@ -150,7 +167,7 @@
 			);
 		} finally {
 			replacing = false;
-			void runSearch();
+			scheduleSearch(true);
 		}
 	}
 </script>

@@ -72,6 +72,7 @@ export function createWorkspacePipelines(d: PipelineDeps) {
 		getPreviewSwitchOn: () => compileConfig.current.typst.preview,
 		getTexFileCount: () => texFiles.current.length,
 		getPaneOpen: () => d.layout().pdfPaneOpen,
+		getPanePopout: () => d.layout().pdfPopout,
 		setPaneOpen: (open) => d.layout().setPdfPaneOpen(open),
 		setPreviewSwitch: (root, on) => projectConfig.setTypstPreview(root, on),
 		getDocPath: () => doc.path,

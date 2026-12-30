@@ -13,6 +13,8 @@
 	import { m } from '$lib/paraglide/messages';
 
 	type Props = {
+		/** Keep the local Typst iframe mounted while the closed pane cedes its grid column and controls. */
+		hidden?: boolean;
 		width: number;
 		dockShrunk: boolean;
 		guest: boolean;
@@ -57,6 +59,7 @@
 		fill?: boolean;
 	};
 	let {
+		hidden = false,
 		width,
 		dockShrunk,
 		guest,
@@ -72,7 +75,6 @@
 		onSyncToCursor = null,
 		onPopout = null,
 		paneDragging,
-		// eslint-disable-next-line no-useless-assignment -- argless $bindable() marks the prop bindable; there is no value to read
 		pdfPaneRef = $bindable(),
 		onStartResize,
 		onResizeByKey,
@@ -85,17 +87,20 @@
 	}: Props = $props();
 </script>
 
-<PaneSplitter
-	resizable={!fill}
-	resizeLabel={m.wsview_resize_pdf_preview_aria()}
-	{onStartResize}
-	{onResizeByKey}
-	class="z-30"
-	style="grid-column: 2; grid-row: {dockShrunk ? '2 / -1' : '2'}"
-/>
+{#if !hidden}
+	<PaneSplitter
+		resizable={!fill}
+		resizeLabel={m.wsview_resize_pdf_preview_aria()}
+		{onStartResize}
+		{onResizeByKey}
+		class="z-30"
+		style="grid-column: 2; grid-row: {dockShrunk ? '2 / -1' : '2'}"
+	/>
+{/if}
 <!-- no border-l: the splitter's own 1px IS the rule now, and a border beside it read as two -->
 <aside
 	class="relative flex shrink-0 flex-col"
+	style:display={hidden ? 'none' : null}
 	style="width: {fill ? '100%' : width + 'px'}; grid-column: 3; grid-row: {dockShrunk ? '2 / -1' : '2'}"
 	transition:slide|global={{ axis: 'x', duration: slides ? 200 : 0 }}
 >
@@ -124,7 +129,7 @@
 		{/each}
 	{/if}
 	<PreviewBody
-		docked
+		docked={!hidden}
 		{guest}
 		{guestPdf}
 		{guestTypstOffered}

@@ -7,6 +7,7 @@ import { ResourceSet } from '$lib/files/identity/resourceMap';
 import { fileAsStamped } from '$lib/files/service/fileStamp';
 import type { FileOperationEvent } from '$lib/files/changes/fileOperations';
 import { FileChangesEvent } from '$lib/files/changes/fileChanges';
+import { coalesceFocusRefresh } from './treeRefresh';
 
 export type WindowWiringDeps = {
 	refreshTree(): void;
@@ -42,7 +43,7 @@ async function withoutOwnSaves(e: FileChangesEvent): Promise<FileChangesEvent | 
 
 /** attach the workspace's window listeners; returns the detach function */
 export function attachWindowListeners(deps: WindowWiringDeps): () => void {
-	function onFocus() {
+	const onFocus = coalesceFocusRefresh(() => {
 		deps.refreshTree();
 		if (deps.isHost()) {
 			deps.syncBuffers();
@@ -52,7 +53,7 @@ export function attachWindowListeners(deps: WindowWiringDeps): () => void {
 		// also here, not only on the watch: a workspace on a filesystem that cannot be watched
 		// degrades to focus, and that is exactly where a pull happens - in the terminal, elsewhere
 		deps.reloadProjectState();
-	}
+	});
 	async function onFilesChanged(all: FileChangesEvent) {
 		const e = await withoutOwnSaves(all);
 		if (!e) return;

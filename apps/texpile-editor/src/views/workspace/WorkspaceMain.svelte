@@ -102,6 +102,9 @@
 	// An HTML file has no compiler: the pane previews the page itself while one is open, and goes
 	// back to the PDF lanes for everything else. Only the docked pane, not the popped-out window.
 	const htmlPreviewPath = $derived(isHtmlPath(doc.path) ? doc.path : null);
+	const docked = $derived(!fileMode.current && layout.pdfPaneOpen && !layout.pdfPopout);
+	// Leave the same iframe in the DOM until the controller's local grace period ends.
+	const retainTypstPane = $derived(!fileMode.current && !layout.pdfPopout && !htmlPreviewPath && typstPreviewWanted && !!typstPreviewHost);
 	// a lone file has no project to hold the log, so the menus drop their Add comment entry
 	const canComment = $derived(!fileMode.current);
 	async function toggleSuggest(next: boolean) {
@@ -257,8 +260,9 @@
 	     editor/splitter/preview place themselves on main's grid -->
 	<div class="contents">
 		<EditorGroups live={livePane} host={actions.groupHost} paneDragging={layout.paneDragging} />
-		{#if !fileMode.current && layout.pdfPaneOpen && !layout.pdfPopout}
+		{#if docked || retainTypstPane}
 			<PreviewPane
+				hidden={!docked}
 				width={layout.pdfPaneWidth}
 				fill={editorGroups.allClosed}
 				{dockShrunk}
@@ -284,7 +288,8 @@
 				onDiagnostics={actions.onPreviewDiagnostics}
 				slides={layout.pdfSlides}
 			/>
-		{:else if !fileMode.current && (termDock.available || guest || layout.pdfPopout)}
+		{/if}
+		{#if !fileMode.current && !docked && (termDock.available || guest || layout.pdfPopout)}
 			<!-- the pane is gone but its divider stays, on the editor's right edge.
 
 			     It spans every row so the rule reaches the bottom of the window: with the preview shut

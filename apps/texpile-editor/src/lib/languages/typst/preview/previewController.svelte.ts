@@ -2,7 +2,7 @@
 // retarget, crash recovery), caret follow and one-shot forward sync, the preview's click-to-jump,
 // the guest stream relay, and the LSP diagnostics that feed the Problems panel while Preview is
 // on. WorkspaceView instantiates one and hands the pane its state.
-import { workspaceRoot, mainFile } from '$lib/workspace/workspaceStore';
+import { workspaceRoot } from '$lib/workspace/workspaceStore';
 import { compileLog } from '$lib/stores/compileLogStore';
 import { sourceCmView } from '$lib/stores/editorStore';
 import { settings } from '$lib/settings';
@@ -27,6 +27,8 @@ import { noteFollowScroll } from './followSignal';
 import { consumeCopyJump, consumeJump, deliverJump } from './agentCanvas/regionResolve';
 import { m } from '$lib/paraglide/messages';
 
+const PREVIEW_GRACE_MS = 4000;
+
 export type TypstPreviewHooks = {
 	getGuest: () => boolean;
 	/** reactive: the main file, which is always the previewed document */
@@ -37,6 +39,8 @@ export type TypstPreviewHooks = {
 	getTexFileCount: () => number;
 	/** reactive: the pane the preview renders into */
 	getPaneOpen: () => boolean;
+	/** A popped-out viewer closes with its own window and cannot reuse the docked iframe. */
+	getPanePopout?: () => boolean;
 	setPaneOpen: (open: boolean) => void;
 	setPreviewSwitch: (root: string | null, on: boolean) => void;
 	getDocPath: () => string | null;
@@ -52,10 +56,11 @@ export class TypstPreviewController {
 	host = $state<string | null>(null);
 	/** the server's handle for the running task, needed to stop it */
 	private task: string | null = null;
-	/** guards against a second attach while the first executeCommand is still in flight */
-	private starting = false;
-	/** the document the running task was started FOR; a main switch away from it re-attaches */
-	private attachedFile: string | null = null;
+	/** Identifies both a pending start and the task it eventually owns. */
+	private attachment: { root: string; file: string } | null = null;
+	private pane = $state<'docked' | 'popout' | null>(null);
+	private graceTimer: ReturnType<typeof setTimeout> | undefined;
+	private disposed = false;
 
 	private readonly hooks: TypstPreviewHooks;
 
@@ -66,11 +71,16 @@ export class TypstPreviewController {
 
 	/** the previewed document: the main file, always (`wanted` holds otherwise) */
 	get file(): string | null {
-		return mainFile.current;
+		return this.hooks.getMainFile();
+	}
+
+	/** A relay-only task must never mount a hidden renderer in the host workspace. */
+	get paneHost(): string | null {
+		return this.pane ? this.host : null;
 	}
 
 	get mainIsTypst(): boolean {
-		return this.hooks.getMainFile()?.toLowerCase().endsWith('.typ') === true;
+		return this.file?.toLowerCase().endsWith('.typ') === true;
 	}
 
 	/** this pane is FOR a Typst preview, whether or not one has attached yet */
@@ -98,31 +108,43 @@ export class TypstPreviewController {
 		this.hooks.setPaneOpen(true);
 	}
 
-	private async open(): Promise<void> {
-		const root = workspaceRoot.current;
-		const file = this.file;
-		if (!root || !file) return;
+	private async open(root: string, file: string): Promise<void> {
+		const attachment = { root, file };
+		this.attachment = attachment;
 		try {
 			// Started through the LANGUAGE SERVER, so it previews the server's in-memory document and
 			// follows typing without a save. Deliberately no flushSaves() here: needing one would mean
 			// we had started a standalone `tinymist preview`, which reads the file instead.
 			const target = await startTypstPreview(root, file);
+			if (this.attachment !== attachment) {
+				if (target) void killTypstPreview(root, target.taskId);
+				return;
+			}
 			if (!target) {
 				// no tinymist: the pane and the bar over a .typ file say so, with the way to get it. Not the dialog: nothing
 				// was asked for. Only a resolved-but-failed start falls through to the generic failure below
-				if (!(await tinymistResolved())) {
+				const resolved = await tinymistResolved();
+				if (this.attachment !== attachment) return;
+				if (!resolved) {
 					tinymistMissing.current = true;
 					return;
 				}
 				throw new Error('tinymist did not return a preview address');
 			}
 			tinymistMissing.current = false;
-			this.attachedFile = file;
 			this.host = target.host;
 			this.task = target.taskId;
 		} catch (err) {
+			if (this.attachment !== attachment) return;
 			toaster.error({ title: m.typst_preview_failed(), description: err instanceof Error ? err.message : String(err) });
+		} finally {
+			if (this.attachment === attachment && !this.task) this.attachment = null;
 		}
+	}
+
+	private cancelGrace(): void {
+		clearTimeout(this.graceTimer);
+		this.graceTimer = undefined;
 	}
 
 	/**
@@ -130,12 +152,15 @@ export class TypstPreviewController {
 	 * only detaches this end; the task lives on in the language server until it is killed, so
 	 * without this each open-and-close would leave one behind.
 	 */
-	private detach(): void {
+	private detach(serverDied = false): void {
+		this.cancelGrace();
+		this.pane = null;
 		this.sendCaretScroll.cancel(); // a scroll landing after the kill would be for a dead task
-		this.attachedFile = null;
-		const task = this.task;
+		this.sendVisualCaretScroll.cancel();
+		if (!serverDied && this.task && this.attachment) void killTypstPreview(this.attachment.root, this.task);
+		this.attachment = null;
 		this.task = null;
-		if (task) void killTypstPreview(workspaceRoot.current, task);
+		this.host = null;
 	}
 
 	/** Where a follow/sync can go: the local task, or - as a guest - the host's streamed preview. */
@@ -274,13 +299,14 @@ export class TypstPreviewController {
 
 	/** leaving the workspace must not leave a preview compiling in the server */
 	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
 		this.detach();
 	}
 
 	/** 刷新编译：杀掉当前 preview task，demand effect 会立刻另起一个（预览硬重启）。 */
 	restart(): void {
 		if (this.host === null) return;
-		this.host = null;
 		this.detach();
 	}
 
@@ -323,6 +349,7 @@ export class TypstPreviewController {
 	private seenServerGen = 0;
 
 	private attachEffects(): void {
+		$effect(() => () => this.dispose());
 		$effect(() => {
 			const gen = typstServerGen.current;
 			if (gen === this.seenServerGen) return;
@@ -330,10 +357,7 @@ export class TypstPreviewController {
 			// a server that could not start is also tried again this way, once tinymist is installed
 			tinymistMissing.current = false;
 			if (this.host === null) return;
-			this.sendCaretScroll.cancel();
-			this.attachedFile = null;
-			this.task = null;
-			this.host = null;
+			this.detach(true);
 		});
 
 		// Click-to-jump out of the preview. The framed page cannot reach us - different origin, on
@@ -376,32 +400,38 @@ export class TypstPreviewController {
 			return () => setPreviewJumpHandler(null);
 		});
 
-		// The Preview switch drives the pane, exactly as draftMode does for LaTeX. Attaching is
-		// what costs (an executeCommand, then the ~1.2MB renderer), so it happens only once the
-		// pane is actually open, and detaching on close frees the server's preview and the wasm
-		// session.
+		// Only hiding an existing local pane earns a grace period. The project switch, root
+		// and main document still own the lifetime of the task, even during a pending start.
 		let wasWanted = false;
 		$effect(() => {
-			// guests holding the stream keep the task alive with the host's own pane closed; their
-			// demand exists only while hosting, so this never starts a task for a lone workspace
-			const want = this.wanted && (this.hooks.getPaneOpen() || previewRelay.demand > 0);
+			if (this.disposed) return;
+			const root = workspaceRoot.current;
+			const file = this.file;
+			const open = this.hooks.getPaneOpen();
+			const enabled = this.wanted && !!root && !!file;
+			const want = enabled && (open || previewRelay.demand > 0);
 			// switched off and on, or the pane reopened: one more look, for a tinymist installed since
 			if (want && !wasWanted && tinymistMissing.current) this.lookForTinymist();
 			wasWanted = want;
-			// tracked: switching the main from one .typ to ANOTHER keeps `want` true, so without
-			// this the task attached to the old document would run - and stream to guests - forever
-			const target = this.hooks.getMainFile();
-			// tinymist known missing holds the start back: anything the start reads can re-run it (a config re-read after
-			// every save did). Whatever finds tinymist again clears it, and this starts
-			if (want && this.host === null && !this.starting && !tinymistMissing.current) {
-				this.starting = true;
-				void this.open().finally(() => (this.starting = false));
-			} else if (this.host !== null && (!want || target !== this.attachedFile)) {
-				// the falling edge, and the retarget: kill the task; the effect re-runs on the host
-				// reset and re-attaches onto the current main when still wanted
-				this.host = null;
+			if (!enabled || (this.attachment && (root !== this.attachment.root || file !== this.attachment.file))) {
 				this.detach();
 			}
+			if (!enabled) return;
+			if (open) {
+				this.cancelGrace();
+				this.pane = this.hooks.getPanePopout?.() ? 'popout' : 'docked';
+			} else if (this.pane === 'docked' && this.attachment) {
+				// Keep the pane signal stable so a hide/reopen never invalidates preparePreview.
+				this.graceTimer ??= setTimeout(() => {
+					this.graceTimer = undefined;
+					this.pane = null;
+				}, PREVIEW_GRACE_MS);
+			} else {
+				this.pane = null;
+			}
+			// Guests can keep the task running after the local iframe has been released.
+			if (!want && !this.pane) this.detach();
+			if (want && this.host === null && !this.attachment && !tinymistMissing.current) void this.open(root, file);
 		});
 
 		// the folders in Preferences moved PATH, so a tinymist that was missing may be there now
@@ -419,11 +449,7 @@ export class TypstPreviewController {
 		// the relay found the task's port dead (dials refused): kill it; the demand effect above
 		// starts a fresh one for the guests still asking - the same moves as a main-file retarget
 		$effect(() => {
-			previewRelay.onTaskUnreachable = () => {
-				if (this.host === null) return;
-				this.host = null;
-				this.detach();
-			};
+			previewRelay.onTaskUnreachable = () => this.restart();
 			return () => (previewRelay.onTaskUnreachable = null);
 		});
 		// legs of departed guests close with them

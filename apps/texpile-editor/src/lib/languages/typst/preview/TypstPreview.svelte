@@ -109,6 +109,11 @@
 	$effect(() => {
 		// tracked: the host, and the theme colours baked into the page at prepare time
 		const h = host;
+		// A hidden pane keeps its host. Losing it means the task was actually detached.
+		frameUrl = null;
+		status = null;
+		error = null;
+		zoom = null;
 		if (!h) return;
 		const bg = background;
 		const fg = foreground;
@@ -116,9 +121,6 @@
 		const radius = cornerRadius;
 		const isDark = dark;
 		let cancelled = false;
-		frameUrl = null;
-		error = null;
-		zoom = null;
 
 		// Checked as a FUNCTION, not just for the bridge object. `?.` guards a missing bridge (the
 		// browser dev server has none) but not a bridge missing this method, which is what a stale

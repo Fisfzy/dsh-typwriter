@@ -128,9 +128,15 @@ function workspaceOf(client: LSPClient): TypstWorkspace | null {
 	return client.workspace instanceof TypstWorkspace ? client.workspace : null;
 }
 
+/** Cleanup of an old preview must never start a server or replace another project's client. */
+export function runningTypstClient(root: string | null): LSPClient | null {
+	return session?.root === root ? session.client : null;
+}
+
 /** the running server's workspace, only if it serves `root`; never starts one */
 function runningWorkspace(root: string | null): TypstWorkspace | null {
-	return session && session.root === root ? workspaceOf(session.client) : null;
+	const client = runningTypstClient(root);
+	return client && workspaceOf(client);
 }
 
 /**

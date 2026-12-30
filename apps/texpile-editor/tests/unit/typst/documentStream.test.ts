@@ -21,7 +21,7 @@ import {
 } from '$lib/languages/typst/intellisense/lspClient';
 import { TypstDocumentStream } from '$lib/languages/typst/intellisense/typstDocumentStream';
 import { changeBetween } from '$lib/languages/typst/intellisense/typstWorkspace';
-import { scrollTypstPreview } from '$lib/languages/typst/preview/previewCommands';
+import { killTypstPreview, scrollTypstPreview } from '$lib/languages/typst/preview/previewCommands';
 
 const ROOT = '/proj';
 const MAIN = '/proj/main.typ';
@@ -242,6 +242,16 @@ describe("the visual editor's document stream", () => {
 		stream.dispose();
 		await settle();
 		expect(kinds(fileUri(MAIN))).toEqual(['open', 'close']);
+	});
+
+	it('stops previews only on the current server, without restarting an old root', async () => {
+		await startServer();
+		const current = await typstClient(ROOT);
+		await killTypstPreview('/previous', 'stale');
+		expect(await typstClient(ROOT)).toBe(current);
+		expect(wire.some((m) => m.params?.command === 'tinymist.doKillPreview')).toBe(false);
+		await killTypstPreview(ROOT, 'current');
+		expect(wire.filter((m) => m.params?.command === 'tinymist.doKillPreview')).toHaveLength(1);
 	});
 
 	it('lands a pending edit before a preview scroll resolves its position', async () => {

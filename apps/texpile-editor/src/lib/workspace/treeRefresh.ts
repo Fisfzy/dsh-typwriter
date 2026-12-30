@@ -14,6 +14,22 @@ import type { TreeEntry } from '$lib/workspace/fileSystem';
 import type { WorkspaceProvider } from '$lib/workspace/workspaceProvider';
 import type { EditSession } from '$lib/collab/editSession';
 
+const FOCUS_COOLDOWN_MS = 1500;
+
+/** Limit the entire focus burst per mounted workspace. Manual and file events call refreshTree directly. */
+export function coalesceFocusRefresh(refresh: () => void): () => void {
+	let lastRoot: string | null = null;
+	let lastAt = -Infinity;
+	return () => {
+		const now = performance.now();
+		const root = workspaceRoot.current;
+		if (root === lastRoot && now - lastAt < FOCUS_COOLDOWN_MS) return;
+		lastRoot = root;
+		lastAt = now;
+		refresh();
+	};
+}
+
 /** every file path in the tree, flattened, for pruning tabs whose file vanished */
 export function flatFiles(es: TreeEntry[]): string[] {
 	return es.flatMap((e) => (e.type === 'dir' ? flatFiles(e.children ?? []) : [e.path]));

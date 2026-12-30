@@ -1,5 +1,5 @@
 // tinymist preview lifecycle commands, sent over the shared LSP client
-import { typstClient, acquireTypstLsp, releaseTypstLsp } from '../intellisense/lspClient';
+import { typstClient, runningTypstClient, acquireTypstLsp, releaseTypstLsp } from '../intellisense/lspClient';
 
 type StartPreviewResponse = {
 	staticServerAddr?: string;
@@ -62,7 +62,7 @@ export async function scrollTypstPreview(
  * the language server for the rest of the session.
  */
 export async function killTypstPreview(root: string | null, taskId: string): Promise<void> {
-	const client = await typstClient(root);
+	const client = runningTypstClient(root);
 	// the reference startTypstPreview took goes back either way: if the client is already gone the
 	// preview is gone with it, and holding a count for it would pin a dead server
 	try {
