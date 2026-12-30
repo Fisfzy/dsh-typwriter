@@ -29,16 +29,30 @@
 	// source mode reads headings parsed from the raw text (char offsets); visual reads the PM plugin's.
 	// A file with neither lists nothing, never the last file's headings.
 	// onOpenFile routes clicks on entries merged in from other files (source-mode project outline).
-	let { list, onOpenFile }: { list: TocList; onOpenFile?: (file: string, line: number) => void } = $props();
-	const items = $derived(
-		list === 'source' ? sourceTocStore.current : list === 'visual' ? (visualProjectTocStore.current ?? tocStore.current) : []
-	);
+	let {
+		list,
+		hidden = false,
+		onOpenFile
+	}: { list: TocList; hidden?: boolean; onOpenFile?: (file: string, line: number) => void } = $props();
+	// Leave the folded rows in place while another panel is open. Catch up once on return.
+	let items = $state.raw<TocItem[]>([]);
+	let caret = $state<number | null>(null);
+	$effect.pre(() => {
+		if (hidden) return;
+		if (list === 'source' || list === 'visual') {
+			items = list === 'source' ? sourceTocStore.current : (visualProjectTocStore.current ?? tocStore.current);
+			caret = tocCaretStore.current;
+		} else {
+			items = [];
+			caret = null;
+		}
+	});
 	const emptyText = $derived(list === 'closed' ? m.toc_no_file() : list === 'none' ? m.toc_no_headings_here() : m.toc_empty());
 	// a section folds by its chevron, as an outline does in other editors; a fold is kept by the heading, not its row
 	let folded = $state<ReadonlySet<string>>(new Set());
 	const keys = $derived(tocKeys(items));
 	const parents = $derived(tocHasChildren(items));
-	const caretAt = $derived(activeTocIndex(items, tocCaretStore.current));
+	const caretAt = $derived(activeTocIndex(items, caret));
 	// the caret's sections show open while it is in them, as an outline that follows the cursor does, and fold again
 	// once it leaves: the reader's folds are left as they were
 	const caretIn = $derived(tocLineage(items, caretAt).map((i) => keys[i]));
@@ -70,6 +84,7 @@
 		scrolledTo = active;
 		if (!moved) return void row.scrollIntoView?.({ block: 'nearest' });
 		const settled = setTimeout(() => {
+			if (hidden) return;
 			const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 			row.scrollIntoView?.({ block: 'nearest', behavior });
 		}, SLIDE_MS);

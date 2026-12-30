@@ -117,16 +117,32 @@
 	// 每帧都是一次全量重排（实测每帧 300-1000ms，动画变成幻灯片）。钉住主区在起滑瞬间的
 	// 像素宽：滑动期间编辑器纹丝不动（空出的缝被 overflow-clip 裁掉），结束后一帧落定。
 	let mainHolder = $state<HTMLDivElement>();
-	let pinRelease: ReturnType<typeof setTimeout> | undefined;
+	let sidebarEl = $state<HTMLElement>();
 
-	function pinMainWidth(ms: number): void {
+	function pinMainWidth(open: boolean) {
+		if (!mainHolder || !sidebarEl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		const el = mainHolder;
-		if (!el) return;
+		const sidebar = sidebarEl;
 		const w = Math.round(el.getBoundingClientRect().width);
 		if (w <= 0) return;
 		el.style.flex = `0 0 ${w}px`;
-		clearTimeout(pinRelease);
-		if (ms > 0) pinRelease = setTimeout(() => (el.style.flex = ''), ms);
+
+		// Svelte's slide uses Web Animations, which fires introend/outroend on the
+		// aside itself. A CSS width transition also has to ignore bubbling row events.
+		const end = open ? 'introend' : 'outroend';
+		function onTransitionEnd(event: TransitionEvent) {
+			if (event.target === sidebar && event.propertyName === 'width') release();
+		}
+		function release() {
+			clearTimeout(fallback);
+			sidebar.removeEventListener('transitionend', onTransitionEnd);
+			sidebar.removeEventListener(end, release);
+			el.style.flex = '';
+		}
+		const fallback = setTimeout(release, 350);
+		sidebar.addEventListener('transitionend', onTransitionEnd);
+		sidebar.addEventListener(end, release);
+		return release;
 	}
 
 	let prevSidebarOpen: boolean | null = null;
@@ -137,7 +153,7 @@
 		prevSidebarOpen = open;
 		// 会话恢复的翻转（settled 前）不动画，也就没有要避开的逐帧重排
 		if (!settled || !changed) return;
-		untrack(() => pinMainWidth(260));
+		return untrack(() => pinMainWidth(open));
 	});
 </script>
 
@@ -234,6 +250,7 @@
 <div class="flex min-h-0 flex-1 overflow-clip">
 	{#if layout.sidebarOpen && !fileMode.current}
 		<WorkspaceSidebar
+			bind:sidebarEl
 			width={layout.sidebarWidth}
 			animate={layout.settled}
 			{guest}

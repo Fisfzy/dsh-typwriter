@@ -29,7 +29,8 @@
 		gitHistory,
 		gitHistoryError,
 		gitHistoryHasMore,
-		refreshGitHistory,
+		ensureGitHistory,
+		gitHeldBack,
 		refreshGitStatus,
 		useParentRepoNow,
 		showMoreGitHistory
@@ -37,7 +38,7 @@
 	import { basename, type TreeEntry } from '$lib/workspace/fileSystem';
 	import type { FileHistory } from '$lib/workspace/fileHistory.svelte';
 	import type { TocList } from '$lib/editor/visual/extensions/tableofcontents/tocStore';
-	import type { GitStatusEntry, GitLogEntry, GitFileChange } from '$lib/workspace/scm/git';
+	import type { GitBadge, GitStatusEntry, GitLogEntry, GitFileChange } from '$lib/workspace/scm/git';
 	import { m } from '$lib/paraglide/messages';
 	import { combo } from '$lib/chrome/shortcutText';
 	import { canKeepLocalHistory } from '$lib/workspace/localHistory/localHistory.svelte';
@@ -46,6 +47,7 @@
 
 	type Props = {
 		width: number;
+		sidebarEl?: HTMLElement;
 		/** user-driven flips animate; the session-restore flip (PaneLayout.settled false) does not */
 		animate?: boolean;
 		guest: boolean;
@@ -102,6 +104,7 @@
 	};
 	let {
 		width,
+		sidebarEl = $bindable(),
 		animate = true,
 		guest,
 		view = $bindable(),
@@ -159,12 +162,22 @@
 	// prefers-reduced-motion: 0ms keeps the toggle instant for those who asked for less motion.
 	const SLIDE_MS = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200;
 
-	// The timeline loads when the panel is opened rather than on every tree refresh: status is cheap
-	// and runs constantly, `git log` is not and only changes when a version is saved. Commits and
-	// restores refresh it themselves, so this covers opening the panel and commits made elsewhere.
+	// Keep the same rows and scroll containers after the first visit. While hidden, stop
+	// feeding active-file changes and status refreshes to every row in the tree.
+	const exploring = $derived(view === 'explorer');
+	let explorerTree = $state.raw<TreeEntry[]>();
+	let explorerPath = $state<string | null>(null);
+	let explorerStatus = $state.raw<Record<string, GitBadge>>({});
+	$effect.pre(() => {
+		if (!exploring) return;
+		explorerTree = fileTree.current;
+		explorerPath = activeFilePath.current;
+		explorerStatus = gitStatusMap.current;
+	});
+
 	$effect(() => {
-		if (view !== 'scm' || !isGitRepo.current) return;
-		void refreshGitHistory(workspaceRoot.current);
+		if (view !== 'scm' || !isGitRepo.current || gitHeldBack.current) return;
+		void ensureGitHistory(workspaceRoot.current);
 	});
 
 	// the repo probe runs at open, so `git init` in a terminal afterwards left the panel saying the
@@ -191,10 +204,7 @@
 	/**
 	 * The plain actions, in the order they give way to the "..." menu (last one goes first).
 	 *
-	 * Explorer only, because all three act on the file TREE: fileTreeRef is bound inside the
-	 * explorer branch, so in History or Find they were wired to undefined and did nothing at all,
-	 * while the tree refresh sat directly above the History panel's own refresh looking like a
-	 * duplicate of it. The view toggles below stay put, since those are navigation.
+	 * Explorer only, because all three act on the file tree. The view toggles below stay put.
 	 */
 	const collapsible = $derived<SidebarAction[]>(
 		view !== 'explorer'
@@ -278,6 +288,7 @@
 <!-- no border-r: the splitter beside it draws its own 1px, and a border as well read as two -->
 <!-- |global: the {#if} that removes this pane lives in WorkspaceChrome, not in this file -->
 <aside
+	bind:this={sidebarEl}
 	class="bg-surface-50-950 flex shrink-0 flex-col overflow-hidden"
 	style="width: {width}px"
 	transition:slide|global={{ axis: 'x', duration: animate ? SLIDE_MS : 0 }}
@@ -409,17 +420,19 @@
 					{onResizeHistoryByKey}
 				/>
 			</div>
-		{:else}
-			<div class="flex min-h-0 flex-1 flex-col" bind:this={splitEl}>
+		{/if}
+		{#if explorerTree}
+			<div hidden={!exploring} class:flex={exploring} class="min-h-0 flex-1 flex-col" bind:this={splitEl}>
 				<!-- overflow-x-auto pairs with the tree's min-w-max: long names scroll, they are never trimmed -->
 				<div class="scroll-inset-r min-h-0 overflow-x-auto overflow-y-auto p-1.5" style="flex: 1 1 0%">
 					<FileTree
 						bind:this={fileTreeRef}
-						tree={fileTree.current}
+						hidden={!exploring}
+						tree={explorerTree}
 						rootPath={guest ? '' : (workspaceRoot.current ?? '')}
-						activePath={activeFilePath.current}
+						activePath={explorerPath}
 						mainPath={mainFile.current}
-						gitStatus={gitStatusMap.current}
+						gitStatus={explorerStatus}
 						onOpen={onOpenEntry}
 						{onCreate}
 						{typstProject}
@@ -451,7 +464,7 @@
 					class="border-surface-200-800 scroll-inset-r min-h-0 overflow-y-auto border-t p-2"
 					style="flex: 0 1 round({tocFraction * 100}%, 1px)"
 				>
-					<TableOfContents list={toc} onOpenFile={onOpenFileAt} />
+					<TableOfContents hidden={!exploring} list={toc} onOpenFile={onOpenFileAt} />
 				</div>
 			</div>
 		{/if}

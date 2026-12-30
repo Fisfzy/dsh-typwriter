@@ -85,6 +85,21 @@ let historyRoot: string | null = null;
  *  panel, not of the app. */
 const HISTORY_PAGE = 100;
 let historyLimit = HISTORY_PAGE;
+// Only the current page size of the open folder can be reused. The rows themselves
+// live in gitHistory, including while the panel is unmounted.
+let historyKey: string | null = null;
+let pendingHistory: { key: string; promise: Promise<void>; refresh: boolean } | null = null;
+
+function resetHistory(): void {
+	historyKey = null;
+	pendingHistory = null;
+	historyRoot = null;
+	historyLimit = HISTORY_PAGE;
+	if (gitHistory.current.length) gitHistory.current = [];
+	gitHistoryLoaded.current = false;
+	gitHistoryHasMore.current = false;
+	gitHistoryError.current = null;
+}
 
 /** canonical key matching tree paths to badges; guards against separator/casing drift. */
 export function gitKey(path: string): string {
@@ -169,12 +184,7 @@ function stillOpen(root: string): boolean {
 	return !open || samePath(open, root);
 }
 
-// the commit HEAD was at last time; when it moves (a version saved here or in a terminal, a sync, a
-// checkout), History is out of date
-let lastHead: string | undefined;
-
 function clearGitState(): void {
-	lastHead = undefined;
 	gitOperation.current = null;
 	gitRepoRoot.current = null;
 	gitHead.current = null;
@@ -190,10 +200,7 @@ function clearGitState(): void {
 	gitFolderStatus.current = {};
 	gitChanges.current = [];
 	gitTruncated.current = 0;
-	gitHistory.current = [];
-	gitHistoryError.current = null;
-	gitHistoryLoaded.current = false;
-	historyRoot = null;
+	resetHistory();
 }
 
 /** refreshes git state for the open folder; never throws. missingGit lets the caller show the install hint.
@@ -206,6 +213,7 @@ export async function refreshGitStatus(root: string | null, own = false): Promis
 		gitUnsafe.current = null;
 		return { missingGit: false };
 	}
+	if (historyRoot && historyRoot !== root && stillOpen(root)) resetHistory();
 	if (writing && !own) {
 		waitingRoot = root;
 		return { missingGit: false };
@@ -225,6 +233,7 @@ export async function refreshGitStatus(root: string | null, own = false): Promis
 	// the margin, no checking for new versions. Source Control shows the question meanwhile.
 	gitHeldBack.current = parentRepoToConfirm(root, res.repoRoot ?? null) !== null;
 	if (gitHeldBack.current) {
+		resetHistory();
 		gitOperation.current = null;
 		gitTracking.current = null;
 		gitChanges.current = [];
@@ -233,13 +242,15 @@ export async function refreshGitStatus(root: string | null, own = false): Promis
 		return { missingGit: false };
 	}
 	gitOperation.current = res.operation ?? null;
-	if ((res.head ?? null) !== gitHead.current) gitHead.current = res.head ?? null;
-	if (res.head !== undefined && res.head !== lastHead) {
-		const moved = lastHead !== undefined;
-		lastHead = res.head;
-		if (moved) void refreshGitHistory(root);
-	}
+	const moved = gitHead.current !== (res.head ?? null) || gitBranch.current !== (res.branch ?? null);
+	gitHead.current = res.head ?? null;
 	gitBranch.current = res.branch ?? null;
+	// A checkout can change branches without changing HEAD. Never start a log for
+	// an unopened timeline, and never let a previous branch's pending read win.
+	if (moved && historyRoot === root) {
+		pendingHistory = null;
+		void refreshGitHistory(root);
+	}
 	gitTracking.current = res.tracking ?? null;
 	gitAhead.current = res.ahead ?? 0;
 	gitBehind.current = res.behind ?? 0;
@@ -263,27 +274,62 @@ export async function useParentRepoNow(root: string | null): Promise<void> {
 	await refreshGitStatus(root);
 }
 
-/** reloads the timeline. Separate from status: status runs on every tree refresh, and the log is
- *  a heavier call that only changes when a commit does. */
-export async function refreshGitHistory(root: string | null): Promise<void> {
+/** Panel entry is a cache lookup. Writes and the manual Refresh command call refreshGitHistory. */
+export function ensureGitHistory(root: string | null): Promise<void> {
+	return loadHistory(root, false);
+}
+
+export function refreshGitHistory(root: string | null): Promise<void> {
+	return loadHistory(root, true);
+}
+
+function sameHistory(a: GitLogEntry[], b: GitLogEntry[]): boolean {
+	return (
+		a.length === b.length &&
+		a.every((entry, i) => {
+			const other = b[i];
+			return (
+				entry.hash === other.hash &&
+				entry.short === other.short &&
+				entry.subject === other.subject &&
+				entry.body === other.body &&
+				entry.path === other.path &&
+				entry.author === other.author &&
+				entry.date === other.date &&
+				entry.parentCount === other.parentCount
+			);
+		})
+	);
+}
+
+async function loadHistory(root: string | null, refresh: boolean): Promise<void> {
 	if (!root) {
-		gitHistory.current = [];
-		gitHistoryError.current = null;
-		gitHistoryHasMore.current = false;
-		gitHistoryLoaded.current = false;
-		historyRoot = null;
-		historyLimit = HISTORY_PAGE;
+		resetHistory();
 		return;
 	}
-	if (historyRoot === null || !samePath(historyRoot, root)) gitHistoryLoaded.current = false;
-	const res = await fetchGitLog(root, historyLimit);
 	if (!stillOpen(root)) return;
+	if (historyRoot && historyRoot !== root) resetHistory();
 	historyRoot = root;
-	gitHistoryLoaded.current = true;
-	gitHistory.current = res.ok ? (res.entries ?? []) : [];
-	gitHistoryHasMore.current = res.ok && !!res.hasMore;
-	// 'not-a-repo' is not a failure to report: the panel already says the folder is not tracked
-	gitHistoryError.current = res.ok || res.reason === 'not-a-repo' ? null : (res.error ?? res.reason ?? 'unknown');
+	const key = `${root}::${gitHead.current ?? ''}::${historyLimit}`;
+	if (!refresh && key === historyKey) return;
+	// A write refreshes status and then the timeline. Join the refresh already
+	// started by the new HEAD, but supersede a read begun before the write.
+	if (pendingHistory?.key === key && (!refresh || pendingHistory.refresh)) return pendingHistory.promise;
+	historyKey = null;
+	const promise = fetchGitLog(root, historyLimit).then((res) => {
+		if (pendingHistory?.promise !== promise) return;
+		pendingHistory = null;
+		if (!stillOpen(root)) return;
+		if (res.ok) historyKey = key;
+		const entries = res.ok ? (res.entries ?? []) : [];
+		if (!sameHistory(gitHistory.current, entries)) gitHistory.current = entries;
+		gitHistoryLoaded.current = true;
+		gitHistoryHasMore.current = res.ok && !!res.hasMore;
+		// 'not-a-repo' is not a failure to report: the panel already says the folder is not tracked
+		gitHistoryError.current = res.ok || res.reason === 'not-a-repo' ? null : (res.error ?? res.reason ?? 'unknown');
+	});
+	pendingHistory = { key, promise, refresh };
+	return promise;
 }
 
 /** show another page of older versions. Reads one more page than last time rather than paging by

@@ -1,7 +1,7 @@
 // The workspace's file-management wiring: tree rescans, create/rename/delete/move ops,
 // starter templates, the folder lifecycle, the main-file choice, and the repoint-references
 // offer after a rename.
-import { untrack } from 'svelte';
+import { tick, untrack } from 'svelte';
 import { capsOf } from '$lib/workspace/fileMode.svelte';
 import { moveLocalHistory } from '$lib/workspace/localHistory/localHistory.svelte';
 import { StarterActions } from '$lib/workspace/starterActions.svelte';
@@ -221,8 +221,11 @@ export class WorkspaceFiles {
 
 	/** File menu "New": inline create in the tree, pre-named for the chosen type */
 	newFileOfType(ext?: string): void {
-		this.d.layout().sidebarOpen = true;
-		this.fileTreeRef?.newAtRoot('file', this.starters.newFileName(ext));
+		const layout = this.d.layout();
+		layout.sidebarOpen = true;
+		layout.sidebarView = 'explorer';
+		// A retained tree may still be hidden. Reveal it before the name input takes focus.
+		void tick().then(() => this.fileTreeRef?.newAtRoot('file', this.starters.newFileName(ext)));
 	}
 
 	/** the file tree's star: clicking the current main again clears it */

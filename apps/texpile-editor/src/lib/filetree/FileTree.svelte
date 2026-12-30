@@ -23,6 +23,7 @@
 	import { openLocalHistory, openRestoreDeleted } from '$lib/workspace/localHistory/localHistoryDialog.svelte';
 
 	type Props = {
+		hidden?: boolean;
 		tree: TreeEntry[];
 		rootPath: string;
 		activePath: string | null;
@@ -58,6 +59,7 @@
 		hasUnsaved?: (path: string) => boolean;
 	};
 	let {
+		hidden = false,
 		tree,
 		rootPath,
 		activePath,
@@ -127,6 +129,7 @@
 
 	// a request can land before a fresh tree holds the file
 	$effect(() => {
+		if (hidden) return;
 		const req = treeRevealRequest.current;
 		void tree;
 		if (!req) return;
@@ -136,7 +139,7 @@
 			treeRevealRequest.current = null;
 			void tick().then(() => {
 				const row = treeEl?.querySelector(`[data-path="${CSS.escape(req.path)}"]`);
-				if (row) revealElementInCenter(row);
+				if (row && !hidden) revealElementInCenter(row);
 			});
 		});
 	});
@@ -147,7 +150,7 @@
 	}
 
 	function onPaste(e: ClipboardEvent) {
-		if (!allowImport || !onImport) return;
+		if (hidden || !allowImport || !onImport) return;
 		const el = e.target as HTMLElement | null;
 		if (el?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
 		const files = [...(e.clipboardData?.files ?? [])];
@@ -284,10 +287,14 @@
 
 <svelte:window
 	onkeydown={(e) => {
+		if (hidden || e.defaultPrevented) return;
 		if (e.key !== 'Escape') {
 			onTreeKeydown(e);
 			return;
 		}
+		// Search can switch back on this very keydown, before it bubbles to window.
+		// The DOM still tells us which panel received Escape.
+		if (treeEl?.closest('[hidden]')) return;
 		// escape hatch even if the inline input lost focus
 		if (contextMenuOpen()) closeContextMenu();
 		else if (editor.creatingIn !== null) editor.cancelCreate();

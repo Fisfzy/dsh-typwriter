@@ -3,6 +3,7 @@
 	// Pick one, then a copy of it, and Restore brings the file back. A file still in the project shows its
 	// copies in the editor instead (VersionHistoryPanel), where they can be compared with it.
 	import { onMount, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { History, LoaderCircle, Copy, RotateCcw } from '@lucide/svelte';
 	import { tip } from '$lib/components/tooltip.svelte';
 	import Modal from '$lib/modals/Modal.svelte';
@@ -35,7 +36,7 @@
 
 	let path = $state<string | null>(null);
 	let entries = $state<LocalHistoryEntry[]>([]); // newest first
-	let stats = $state<Map<string, CopyStats>>(new Map());
+	const stats = new SvelteMap<string, CopyStats>();
 	let selected = $state<LocalHistoryEntry | null>(null);
 	let copyText = $state('');
 	let loading = $state(true);
@@ -53,16 +54,18 @@
 	$effect(() => {
 		const p = path;
 		void localHistoryRevision.current;
-		if (p) void untrack(() => load(p));
+		const controller = new AbortController();
+		if (p) void untrack(() => load(p, controller.signal));
+		return () => controller.abort();
 	});
 
-	async function load(p: string) {
+	async function load(p: string, signal: AbortSignal) {
 		const mine = ++seq;
 		const list = await listLocalHistory(p);
-		const counted = await copyStats(list, (id) => readLocalHistory(p, id), null);
-		if (mine !== seq) return;
+		if (signal.aborted || mine !== seq) return;
 		entries = list;
-		stats = counted;
+		stats.clear();
+		void copyStats(p, list, null, stats, signal);
 		loading = false;
 		await pick((selected && list.find((e) => e.id === selected!.id)) ?? list[0] ?? null);
 	}

@@ -6,6 +6,8 @@
 	import { parentRepoToConfirm } from '$lib/workspace/parentRepo.svelte';
 	import {
 		isGitRepo,
+		gitHeldBack,
+		ensureGitHistory,
 		gitBranch,
 		gitTracking,
 		gitAhead,
@@ -72,6 +74,10 @@
 		onResizeHistoryByKey,
 		scmSplitEl = $bindable()
 	}: Props = $props();
+
+	$effect(() => {
+		if (isGitRepo.current && !gitHeldBack.current) void ensureGitHistory(workspaceRoot.current);
+	});
 </script>
 
 <aside

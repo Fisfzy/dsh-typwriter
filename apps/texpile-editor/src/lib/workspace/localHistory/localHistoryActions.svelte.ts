@@ -12,6 +12,7 @@ import {
 	sourceLabel,
 	type LocalHistoryEntry
 } from './localHistory.svelte';
+import { readLocalHistoryBatch } from './localHistoryBatch';
 import { LOCAL_REF } from '$lib/files/identity/versionUris';
 import { basename, detectEol, fromLf, samePath, toLf } from '../fileSystem';
 import { openFile } from '../workspaceStore';
@@ -67,8 +68,15 @@ export class LocalHistoryActions {
 			return;
 		}
 		const now = await this.currentText(path);
-		for (const e of list) {
-			if ((await readLocalHistory(path, e.id)) !== now) return this.show(path, e);
+		// Stop at the first differing copy, even when a long run of saves is identical.
+		for (let i = 0; i < list.length; i += 5) {
+			const batch = list.slice(i, i + 5);
+			const texts = await readLocalHistoryBatch(
+				path,
+				batch.map((e) => e.id)
+			);
+			const index = texts.findIndex((text) => text !== null && text !== now);
+			if (index !== -1) return this.show(path, batch[index]);
 		}
 		this.show(path, list[0]);
 	}

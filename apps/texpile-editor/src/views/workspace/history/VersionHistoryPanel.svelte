@@ -4,14 +4,10 @@
 	// is. Shown while the open tab compares the file with one of its copies; Back to Editing closes that
 	// comparison.
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { History, X, Bookmark } from '@lucide/svelte';
 	import { tip } from '$lib/components/tooltip.svelte';
-	import {
-		listLocalHistory,
-		readLocalHistory,
-		localHistoryRevision,
-		type LocalHistoryEntry
-	} from '$lib/workspace/localHistory/localHistory.svelte';
+	import { listLocalHistory, localHistoryRevision, type LocalHistoryEntry } from '$lib/workspace/localHistory/localHistory.svelte';
 	import { LOCAL_REF } from '$lib/files/identity/versionUris';
 	import { localHistoryActions } from '$lib/workspace/localHistory/localHistoryActions.svelte';
 	import { copyStats, type CopyStats } from '$lib/workspace/localHistory/localHistoryStats';
@@ -24,29 +20,32 @@
 	let { path, hash }: { path: string; hash: string } = $props();
 
 	const selected = $derived(hash.slice(LOCAL_REF.length));
-	let entries = $state<LocalHistoryEntry[]>([]);
-	let stats = $state<Map<string, CopyStats>>(new Map());
+	let entries = $state.raw<LocalHistoryEntry[]>([]);
+	const stats = new SvelteMap<string, CopyStats>();
 	let naming = $state(false);
 	let name = $state('');
-	let seq = 0;
 
 	// read again whenever Version History changes (a rename, a delete, a restore, a save)
 	$effect(() => {
 		const p = path;
 		void localHistoryRevision.current;
-		void untrack(() => load(p));
+		const controller = new AbortController();
+		void untrack(() => load(p, controller.signal));
+		return () => controller.abort();
 	});
 
-	async function load(p: string) {
-		const mine = ++seq;
+	async function load(p: string, signal: AbortSignal) {
 		const list = await listLocalHistory(p);
-		const counted = await copyStats(list, (id) => readLocalHistory(p, id), (await localHistoryActions.current?.currentText(p)) ?? null);
-		if (mine !== seq) return;
+		if (signal.aborted) return;
 		entries = list;
-		stats = counted;
+		stats.clear();
+		const now = (await localHistoryActions.current?.currentText(p)) ?? null;
+		if (signal.aborted) return;
+		await copyStats(p, list, now, stats, signal);
+		if (signal.aborted) return;
 		// the copy on screen was deleted: the newest that differs takes its place, or the editor goes back to the file
 		if (list.some((e) => e.id === untrack(() => selected))) return;
-		const next = list.find((e) => !counted.get(e.id)?.same) ?? list[0];
+		const next = list.find((e) => !stats.get(e.id)?.same) ?? list[0];
 		if (next)
 			localHistoryActions.current?.show(
 				p,

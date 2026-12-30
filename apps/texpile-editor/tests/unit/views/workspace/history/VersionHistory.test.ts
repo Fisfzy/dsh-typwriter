@@ -76,6 +76,17 @@ function typeThenEscape(input: HTMLInputElement, text: string) {
 	flushSync();
 }
 
+it('shows the copies while the current file is still being read', async () => {
+	const pending = Promise.withResolvers<string | null>();
+	h.actions.currentText.mockReturnValueOnce(pending.promise);
+	await panel();
+	const row = document.querySelector('ul[aria-label="Copies"] li.group');
+	expect(row).toBeTruthy();
+	expect(row!.textContent).not.toContain('Same as now');
+	pending.resolve(h.copy);
+	await vi.waitFor(() => expect(row!.textContent).toContain('Same as now'));
+});
+
 it('Escape in Save a Copy Now saves no copy', async () => {
 	await panel();
 	button('Save a Copy Now…')!.click();
@@ -112,7 +123,7 @@ it('says what each copy is, marks the one the file matches, and shows another wh
 		await panel();
 		await vi.waitFor(() => expect(document.querySelectorAll('ul[aria-label="Copies"] li.group')).toHaveLength(2));
 		const rows = [...document.querySelectorAll('ul[aria-label="Copies"] li.group')];
-		expect(rows[0].textContent).toContain('Same as now');
+		await vi.waitFor(() => expect(rows[0].textContent).toContain('Same as now'));
 		expect(rows[0].textContent).toMatch(/words changed/);
 		expect(rows[1].textContent).toContain('Sent to the committee');
 		expect(rows[1].className).toContain('bg-primary-tint');
