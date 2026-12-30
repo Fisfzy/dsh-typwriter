@@ -56,6 +56,7 @@ describe('workspace menus on macOS', () => {
 		expect(document.querySelector('[class*="w-[76px]"]')).toBeNull();
 		const buttons = Array.from(document.querySelectorAll('nav button'));
 		const labels = buttons.map((button) => button.textContent?.trim());
+		expect(labels).not.toContain(m.menubar_menu_spelling());
 		expect(labels).toEqual([
 			'偏好设置…',
 			m.menubar_menu_file(),
@@ -63,7 +64,6 @@ describe('workspace menus on macOS', () => {
 			m.menubar_menu_view(),
 			m.menubar_menu_insert(),
 			m.menubar_menu_format(),
-			m.menubar_menu_spelling(),
 			m.menubar_menu_terminal(),
 			m.menubar_mac_menu_window(),
 			m.menubar_menu_help()

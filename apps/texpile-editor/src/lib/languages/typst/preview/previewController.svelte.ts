@@ -15,6 +15,7 @@ import { previewRelay } from '$lib/collab/previewRelay.svelte';
 import { joinPath } from '$lib/workspace/fileSystem';
 import { relFromRoot } from '$lib/workspace/compilePipeline.svelte';
 import {
+	retryMissingTinymist,
 	tinymistResolved,
 	setPreviewJumpHandler,
 	setTypstDiagnosticsHandler,
@@ -103,6 +104,7 @@ export class TypstPreviewController {
 	 */
 	enable(): void {
 		// pressed again after tinymist was missing: look again, which says so again if it still is
+		retryMissingTinymist();
 		tinymistMissing.current = false;
 		this.hooks.setPreviewSwitch(workspaceRoot.current, true);
 		this.hooks.setPaneOpen(true);
@@ -306,7 +308,7 @@ export class TypstPreviewController {
 
 	/** 刷新编译：杀掉当前 preview task，demand effect 会立刻另起一个（预览硬重启）。 */
 	restart(): void {
-		if (this.host === null) return;
+		if (this.host === null) return retryMissingTinymist();
 		this.detach();
 	}
 
@@ -405,6 +407,8 @@ export class TypstPreviewController {
 		let wasWanted = false;
 		$effect(() => {
 			if (this.disposed) return;
+			// A retry also needs to wake a preview that never acquired a host.
+			void typstServerGen.current;
 			const root = workspaceRoot.current;
 			const file = this.file;
 			const open = this.hooks.getPaneOpen();
@@ -449,7 +453,9 @@ export class TypstPreviewController {
 		// the relay found the task's port dead (dials refused): kill it; the demand effect above
 		// starts a fresh one for the guests still asking - the same moves as a main-file retarget
 		$effect(() => {
-			previewRelay.onTaskUnreachable = () => this.restart();
+			previewRelay.onTaskUnreachable = () => {
+				if (this.host !== null) this.restart();
+			};
 			return () => (previewRelay.onTaskUnreachable = null);
 		});
 		// legs of departed guests close with them

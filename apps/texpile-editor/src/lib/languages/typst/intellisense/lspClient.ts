@@ -5,10 +5,9 @@
 // deliberate: the intellisense is an integration against the PROTOCOL, so a different Typst server
 // would be a change here and nowhere else. (Live preview, if it is ever added, is not like this -
 // tinymist's preview is its own private protocol, and would be genuine lock-in.)
-import { LSPClient, LSPPlugin } from '@codemirror/lsp-client';
+import { type LSPClient, LSPPlugin } from '@codemirror/lsp-client';
 import { typstServerExtensions } from './serverExtensions';
 import { sanitizeDocHtml } from './lspDocHtml';
-import type { Transport } from '@codemirror/lsp-client';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { box } from '$lib/runes/box.svelte';
@@ -16,9 +15,11 @@ import { observe } from '$lib/runes/observe.svelte';
 import { settings } from '$lib/settings';
 import { mainFile } from '$lib/workspace/workspaceStore';
 import { applyTextEdits, type LspTextEdit } from './textEdits';
-import { normalizeCompletionJson } from './completion/completionNormalize';
+import { createTransport, handlePreviewJump, missingExecutable, pathFromUri, TypstLspClient } from './lspTransport';
 import { TypstWorkspace } from './typstWorkspace';
 import { handleTypstBackendExit, hookTypstBackendLifecycle, isTypstBackendEnabled } from './backendLifecycle';
+
+export { pathFromUri, setPreviewJumpHandler, type PreviewJumpInfo } from './lspTransport';
 
 // @codemirror/lsp-client caps its SIGNATURE tooltips but not its hover tooltips, and tinymist's
 // hover for a builtin is the function's whole documentation page - unconstrained, that renders
@@ -72,54 +73,18 @@ export async function tinymistResolved(): Promise<boolean> {
 	}
 }
 
-function createTransport(): Transport {
-	const handlers = new Set<(value: string) => void>();
-	const b = bridge();
-	// one subscription to the bridge, fanned out here: the client may subscribe and unsubscribe
-	// repeatedly over its life, and re-registering an IPC listener each time would leak them
-	b?.onMessage((raw) => {
-		if (handleShowDocument(raw, b)) return;
-		observeDiagnostics(raw);
-		// field-less "snippets" become plain text here, or accepting one strands the caret
-		const json = normalizeCompletionJson(raw);
-		for (const h of handlers) h(json);
-	});
-	return {
-		send(message: string) {
-			bridge()?.send(withInitializationOptions(message));
-		},
-		subscribe(handler: (value: string) => void) {
-			handlers.add(handler);
-		},
-		unsubscribe(handler: (value: string) => void) {
-			handlers.delete(handler);
-		}
-	};
-}
-
-/**
- * The settings, on the `initialize` request itself.
- *
- * tinymist reads some settings only when it builds the project, and a later didChangeConfiguration
- * does not rebuild it for them - the lint switch is one, so pushed after the handshake it never took
- * effect. @codemirror/lsp-client has no initializationOptions of its own, so they are added here, on
- * the way out.
- */
-function withInitializationOptions(message: string): string {
-	if (!message.includes('"initialize"')) return message;
-	const msg = JSON.parse(message) as { method?: string; params?: Record<string, unknown> };
-	if (msg.method !== 'initialize') return message;
-	return JSON.stringify({ ...msg, params: { ...msg.params, initializationOptions: serverSettings } });
-}
-
 type Session = {
 	root: string | null;
 	client: LSPClient;
 	/** resolves once the server process is up; the client's own `initializing` follows it */
 	started: Promise<boolean>;
+	exited?: boolean;
 };
 
 let session: Session | null = null;
+// Keep the failure across idle teardown and duplicate exit events. An unexplained early
+// exit gets one retry if resolution succeeds. A missing executable blocks immediately.
+let startupFailure: { root: string | null; state: 'retrying' | 'blocked' } | null = null;
 
 /** the host's open .typ as its editor last had it, whether or not a server is running to take it */
 let streamed: { root: string | null; uri: string; text: string } | null = null;
@@ -130,7 +95,7 @@ function workspaceOf(client: LSPClient): TypstWorkspace | null {
 
 /** Cleanup of an old preview must never start a server or replace another project's client. */
 export function runningTypstClient(root: string | null): LSPClient | null {
-	return session?.root === root ? session.client : null;
+	return session?.root === root && !session.exited ? session.client : null;
 }
 
 /** the running server's workspace, only if it serves `root`; never starts one */
@@ -150,8 +115,12 @@ export const typstServerGen = box(0);
 
 let exitHooked = false;
 function dropSession(): void {
-	cancelIdleStop();
 	holders = 0;
+	disconnectSession();
+}
+
+function disconnectSession(): void {
+	cancelIdleStop();
 	const dead = session;
 	session = null;
 	try {
@@ -161,14 +130,53 @@ function dropSession(): void {
 	}
 }
 
-function hookExit(): void {
+function pauseMissingTinymist(): void {
+	if (!session) return;
+	startupFailure = { root: session.root, state: 'blocked' };
+	const connected = session.client.connected;
+	dropSession();
+	// Detach views already bound to a dead client. Their next lookup sees the guard.
+	if (connected) typstServerGen.current += 1;
+}
+
+/** Explicit Compile/Preview retry, or a successful toolchain change. */
+export function retryMissingTinymist(): void {
+	if (startupFailure?.state !== 'blocked') return;
+	startupFailure = null;
+	typstServerGen.current += 1;
+}
+
+async function handleStartupExit(dead: Session): Promise<void> {
+	// The host can send exit before the start reply containing the actual spawn error.
+	await dead.started;
+	if (session !== dead) return;
+	// Some hosts report only an exit on ENOENT. Even a stale positive resolve must not
+	// cause an endless sequence of starts that never reach initialize.
+	const retry = startupFailure?.root !== dead.root && (await tinymistResolved());
+	if (session !== dead) return;
+	if (!retry) return pauseMissingTinymist();
+	startupFailure = { root: dead.root, state: 'retrying' };
+	dropSession();
+	typstServerGen.current += 1;
+}
+
+function hookExit(b: TexpileTypstBridge): void {
 	if (exitHooked) return;
-	const b = bridge();
-	if (!b?.onExit) return;
 	exitHooked = true;
-	b.onExit((event) => {
+	b.onError?.((error) => {
+		if (missingExecutable(error)) pauseMissingTinymist();
+	});
+	b.onExit?.((event) => {
+		if (handleTypstBackendExit(event)) return dropSession();
+		if (!session) return;
+		if (missingExecutable(event)) return pauseMissingTinymist();
+		if (session.exited) return;
+		if (!session.client.serverCapabilities) {
+			session.exited = true;
+			void handleStartupExit(session);
+			return;
+		}
 		dropSession();
-		if (handleTypstBackendExit(event)) return;
 		typstServerGen.current += 1;
 	});
 	hookTypstBackendLifecycle(
@@ -176,7 +184,10 @@ function hookExit(): void {
 		() => {
 			typstServerGen.current += 1;
 		},
-		dropSession
+		() => {
+			startupFailure = null;
+			dropSession();
+		}
 	);
 	// a server running the copy that changed hears about it as an exit (main stops it); one that
 	// never started for want of tinymist only hears this, and tries again
@@ -186,9 +197,13 @@ function hookExit(): void {
 }
 
 function retryUnstartedSession(): void {
+	if (startupFailure?.state === 'blocked') return retryMissingTinymist();
 	const tried = session;
 	void tried?.started.then((up) => {
-		if (up || session !== tried) return;
+		// The install may have finished while the failed spawn was still returning.
+		if (startupFailure?.state === 'blocked' && startupFailure.root === tried.root) return retryMissingTinymist();
+		if (session !== tried || (up && !tried.exited)) return;
+		startupFailure = null;
 		dropSession();
 		typstServerGen.current += 1;
 	});
@@ -196,12 +211,14 @@ function retryUnstartedSession(): void {
 
 // the folders in Preferences moved PATH: the running server is the old pick, the next start is the new one.
 // at module level on purpose: created inside an editor effect it went away with that effect
-let seenDirs = settings.current.toolDirs;
+let seenDirs = JSON.stringify(settings.current.toolDirs);
 observe(
-	() => settings.current.toolDirs,
+	() => JSON.stringify(settings.current.toolDirs),
 	(dirs) => {
 		if (dirs === seenDirs) return;
 		seenDirs = dirs;
+		if (startupFailure?.state === 'blocked') return retryMissingTinymist();
+		startupFailure = null;
 		if (!session) return;
 		dropSession();
 		bridge()?.stopLsp();
@@ -265,7 +282,7 @@ observe(
 		const s = session;
 		if (!s) return;
 		void s.started.then((ok) => {
-			if (ok && session === s) void s.client.initializing.then(() => pinMain(s.client, main));
+			if (ok && session === s) pinWhenReady(s.client, main);
 		});
 	}
 );
@@ -300,13 +317,15 @@ export function cancelIdleStop(): void {
 export async function typstClient(root: string | null): Promise<LSPClient | null> {
 	const b = bridge();
 	if (!b) return null;
-	hookExit();
+	hookExit(b);
 	if (!isTypstBackendEnabled()) return null;
-	if (session && session.root === root) return (await session.started) ? session.client : null;
+	if (root !== startupFailure?.root) startupFailure = null;
+	if (startupFailure?.state === 'blocked') return null;
+	if (session?.root === root) return startedClient(session);
 
 	endSession();
 
-	const client = new LSPClient({
+	const client = new TypstLspClient({
 		rootUri: root ? fileUri(root) : undefined,
 		extensions: typstServerExtensions(),
 		sanitizeHTML: sanitizeDocHtml,
@@ -315,10 +334,7 @@ export async function typstClient(root: string | null): Promise<LSPClient | null
 			// tinymist's click-to-jump: the framed preview reports the span the user clicked over its
 			// own websocket, the server resolves it to a file and range, and it lands here. Same
 			// channel tinymist's VS Code extension listens on.
-			'tinymist/preview/scrollSource': (_client, params: PreviewJumpInfo) => {
-				jumpHandler?.(params);
-				return true;
-			}
+			'tinymist/preview/scrollSource': handlePreviewJump
 		},
 		// tinymist can take a moment on a cold project (it reads fonts and the package cache);
 		// the 3s default times out completions that would have arrived
@@ -328,21 +344,45 @@ export async function typstClient(root: string | null): Promise<LSPClient | null
 	// the workspace announces it once the client connects
 	if (streamed && streamed.root === root) workspaceOf(client)?.openText(streamed.uri, 'typst', streamed.text);
 
-	const started = b.startLsp(root).then((res) => {
-		if (!res.ok) return false;
-		client.connect(createTransport());
-		// the entry, as soon as the handshake allows anything to be sent (the settings went with it)
-		client.initializing.then(
-			() => pinMain(client, mainFile.current),
-			() => {
-				/* the server died during initialize; the exit hook handles that */
-			}
-		);
+	// Publish the session before calling the bridge, even if it reports a spawn error inline.
+	const started = Promise.resolve().then(async () => {
+		if (session?.client !== client) return false;
+		let result;
+		try {
+			result = await b.startLsp(root);
+		} catch (error) {
+			result = { ok: false, error };
+		}
+		if (session?.client !== client) return false;
+		if (missingExecutable(result.error)) {
+			pauseMissingTinymist();
+			return false;
+		}
+		if (!result.ok || session.exited) return false;
+		pinWhenReady(client);
+		client.connect(createTransport(b, serverSettings, observeDiagnostics));
 		return true;
 	});
 
 	session = { root, client, started };
-	return (await started) ? client : null;
+	return startedClient(session);
+}
+
+async function startedClient(current: Session): Promise<LSPClient | null> {
+	return (await current.started) && session === current && !current.exited ? current.client : null;
+}
+
+function pinWhenReady(client: LSPClient, main?: string | null): void {
+	void client.initializing.then(
+		() => {
+			if (session?.client !== client || session.exited) return;
+			startupFailure = null;
+			pinMain(client, main === undefined ? mainFile.current : main);
+		},
+		(error) => {
+			if (session?.client === client && missingExecutable(error)) pauseMissingTinymist();
+		}
+	);
 }
 
 /**
@@ -461,84 +501,6 @@ export async function typstClientForExport(root: string | null, outputPath: stri
 	return client;
 }
 
-/**
- * Subscribe to "the user clicked somewhere in the preview; put the caret there".
- *
- * The framed page cannot reach us directly and does not need to: it sends the span it was clicked
- * on over the data plane, tinymist resolves it, and the answer arrives here as a plain LSP
- * notification. This is exactly how tinymist's own VS Code extension implements click-to-jump.
- *
- * Positions are ZERO-based `[line, character]`, and either end may be null when the span could not
- * be resolved to a range.
- */
-export type PreviewJumpInfo = {
-	filepath: string;
-	start: [number, number] | null;
-	end: [number, number] | null;
-};
-
-/**
- * Where a preview jump goes. Held at module scope rather than passed to typstClient because the
- * handler is fixed at CONSTRUCTION - LSPClient takes notificationHandlers as config, and the pane
- * that wants the jumps mounts long after the client exists.
- */
-let jumpHandler: ((jump: PreviewJumpInfo) => void) | null = null;
-
-/** Route preview clicks to `handler`, or pass null to stop. */
-export function setPreviewJumpHandler(handler: ((jump: PreviewJumpInfo) => void) | null): void {
-	jumpHandler = handler;
-}
-
-/** file:// URI back to a plain path, undoing fileUri() */
-export function pathFromUri(uri: string): string {
-	try {
-		const p = decodeURIComponent(new URL(uri).pathname);
-		return /^\/[A-Za-z]:/.test(p) ? p.slice(1) : p;
-	} catch {
-		return uri;
-	}
-}
-
-/**
- * Answer the server's `window/showDocument` request, which is how a click in the preview reaches us.
- *
- * Intercepted at the TRANSPORT rather than through the client's notificationHandlers, because this
- * is a REQUEST and not a notification - the server waits for a reply, and an unanswered one would
- * leave it hanging. The client has no hook for server-initiated requests, but the transport is ours.
- *
- * tinymist has a `customizedShowDocument` mode that sends a bespoke notification instead. We
- * deliberately do not turn it on: showDocument is the standard LSP method, so this keeps working if
- * that option ever goes away.
- *
- * Returns true when the message was ours to answer and should not be forwarded on.
- */
-function handleShowDocument(json: string, b: NonNullable<ReturnType<typeof bridge>>): boolean {
-	let msg: {
-		id?: number | string;
-		method?: string;
-		params?: { uri?: string; selection?: { start?: { line?: number; character?: number } } };
-	};
-	try {
-		msg = JSON.parse(json);
-	} catch {
-		return false;
-	}
-	if (msg.method !== 'window/showDocument' || msg.id === undefined) return false;
-
-	const uri = msg.params?.uri;
-	if (uri && jumpHandler) {
-		const start = msg.params?.selection?.start;
-		jumpHandler({
-			filepath: pathFromUri(uri),
-			start: start ? [start.line ?? 0, start.character ?? 0] : null,
-			end: null
-		});
-	}
-	// the server blocks on this reply
-	b.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { success: !!(uri && jumpHandler) } }));
-	return true;
-}
-
 /** One LSP diagnostic, as tinymist publishes it; just what the Problems panel needs. */
 export type TypstDiagnostic = {
 	range: { start: { line: number; character: number }; end?: { line: number; character: number } };
@@ -596,20 +558,15 @@ function observeDiagnostics(json: string): void {
 /** Tear the server down (no editors left, or the window going away). */
 export function stopTypstClient(): void {
 	holders = 0;
+	startupFailure = null;
 	endSession();
 }
 
 /** the server goes and the references stay: a folder switch's were taken for the server that starts next */
 function endSession(): void {
-	cancelIdleStop();
-	if (!session) return;
-	try {
-		session.client.disconnect();
-	} catch {
-		/* never connected, or already gone */
-	}
-	bridge()?.stopLsp();
-	session = null;
+	const running = session;
+	disconnectSession();
+	if (running) bridge()?.stopLsp();
 }
 
 /**
@@ -637,7 +594,7 @@ export function releaseTypstLsp(): void {
 	idleTimer = setTimeout(() => {
 		idleTimer = null;
 		// a new editor may have taken a reference while the timer ran
-		if (holders === 0) stopTypstClient();
+		if (holders === 0) endSession();
 	}, IDLE_GRACE_MS);
 }
 

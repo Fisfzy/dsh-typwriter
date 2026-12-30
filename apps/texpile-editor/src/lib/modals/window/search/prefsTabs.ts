@@ -17,8 +17,8 @@ export type PrefsTab =
 
 type TabDef = { id: PrefsTab; label: () => string; desktopOnly?: true; sections?: PrefsSectionId[] };
 
-// The Orca bundle includes the dictionaries and grammar engine used by the Spelling menu.
-export const RETIRED_TABS: readonly PrefsTab[] = [];
+// The pruned Orca bundle omits the spelling dictionaries and grammar engine.
+export const RETIRED_TABS: readonly PrefsTab[] = ['proofing'];
 
 // Integrations (Zotero, looking a paper up online) and Startup (the last folder, the update check) are Orca's to do
 // inside Orca, so they are not offered at all; their panels stay in the source and their rows registered (prefsRows)

@@ -151,6 +151,8 @@ declare global {
 		onMessage(cb: (json: string) => void): () => void;
 		/** Subscribe to server exit; idle sleeps carry a reason and should wait until visible to restart. */
 		onExit(cb: (event: number | null | { reason: 'idle-sleep' | 'disabled' }) => void): () => void;
+		/** Some hosts report a spawn error separately from the exit. */
+		onError?(cb: (error: unknown) => void): () => void;
 		/** Read backend controls persisted by the DSH host. */
 		getBackendSettings?(): Promise<{ enabled: boolean; autoSleep: boolean; residentPageEnabled: boolean | null; running: boolean }>;
 		/** Tell the host when the page becomes hidden or visible. */
