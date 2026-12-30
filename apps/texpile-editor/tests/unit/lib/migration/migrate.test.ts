@@ -191,6 +191,10 @@ describe('phase B: an unversioned settings.json', () => {
 		expect(out).toMatchObject({ spellcheck: true, uiZoom: 1.25, editorKeymap: 'vim', uiLocale: 'de' });
 	});
 
+	it('keeps an explicit Orca UI language when replacing unversioned settings', () => {
+		expect(migrateSettingsObject({ uiLocale: 'de', uiLocaleOverride: true })).toMatchObject({ uiLocale: 'de', uiLocaleOverride: true });
+	});
+
 	it('folds lastFolder into openFolders for pre-multi-window installs', () => {
 		const out = migrateSettingsObject({ ...RAW_0161 })!;
 		expect(out.openFolders).toEqual(['C:/proj']);

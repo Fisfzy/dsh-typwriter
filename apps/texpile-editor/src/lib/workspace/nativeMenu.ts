@@ -1,9 +1,6 @@
 // Renderer end of the native macOS menu bar.
 //
-// Off macOS this is inert: the in-app menu bar draws the menus and main removes the native one, so
-// publishMenuState just records a payload nobody reads and no actions ever arrive.
-//
-// On macOS the menus are real system menus. Two directions:
+// With a native menu bridge, the system menus communicate in two directions:
 //
 //   out - a description of this window's menu state (enabled/checked flags, the recent folder list)
 //   plus every LABEL, already localized. Main owns the template but knows nothing about locales, so
@@ -11,8 +8,8 @@
 //
 //   in - a selection, as the same `menu:value` string the in-app menu would have produced, routed
 //   into the very same handlers. One implementation, two front ends.
-import { browser } from '$lib/runtime';
 import { isMac } from '$lib/platform';
+import { isDesktop, nativeBridge } from './fileSystem';
 import { recentFolders } from './workspaceStore';
 import { m } from '$lib/paraglide/messages';
 
@@ -20,9 +17,14 @@ type NativeMenuApi = {
 	publishMenuState?: (state: unknown) => void;
 	onMenuAction?: (cb: (action: string) => void) => () => void;
 };
-function api(): NativeMenuApi | undefined {
-	if (!browser) return undefined;
-	return (window as unknown as { texpileNative?: NativeMenuApi }).texpileNative;
+
+function menuApi(): NativeMenuApi | undefined {
+	return nativeBridge() as NativeMenuApi | undefined;
+}
+
+/** Orca exposes desktop file access in a browser tab. Only a full menu bridge can replace the in-app bar. */
+export function hasNativeMenus(api = menuApi()): api is Required<NativeMenuApi> {
+	return isMac && isDesktop() && typeof api?.publishMenuState === 'function' && typeof api.onMenuAction === 'function';
 }
 
 /** one handler per menu, each taking the item's value - the same signature the in-app selects use */
@@ -208,21 +210,23 @@ function labels(tool: 'latexindent' | 'typstyle'): Record<string, string> {
 }
 
 export function publishMenuState(state: MenuStateInput): void {
-	// off macOS nobody reads this, and building it means calling sixty message functions on every
-	// menu-state change (every file switch, every terminal toggle) for a payload that is discarded
-	if (!isMac) return;
-	api()?.publishMenuState?.({ ...state, labels: labels(state.dialect === 'typ' ? 'typstyle' : 'latexindent') });
+	const api = menuApi();
+	if (!hasNativeMenus(api)) return;
+	api.publishMenuState({ ...state, labels: labels(state.dialect === 'typ' ? 'typstyle' : 'latexindent') });
 }
 
 /** a screen with no workspace: the bar keeps only what opens one, with this window's recents */
 export function publishHomeMenuState(): void {
-	if (!isMac) return;
-	api()?.publishMenuState?.({ home: true, recentFolders: recentFolders.current, labels: labels('latexindent') });
+	const api = menuApi();
+	if (!hasNativeMenus(api)) return;
+	api.publishMenuState({ home: true, recentFolders: recentFolders.current, labels: labels('latexindent') });
 }
 
 /** wire the native selections into the in-app handlers; returns the detach function */
 export function attachNativeMenu(handlers: NativeMenuHandlers): () => void {
-	const off = api()?.onMenuAction?.((action) => {
+	const api = menuApi();
+	if (!hasNativeMenus(api)) return () => {};
+	const off = api.onMenuAction((action) => {
 		const at = action.indexOf(':');
 		if (at === -1) return;
 		const menu = action.slice(0, at);

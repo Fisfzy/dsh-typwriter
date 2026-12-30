@@ -7,7 +7,7 @@
 	//   Windows / Linux - the window is frameless, so this row IS the title bar. It carries the icon,
 	//   the in-app menus and our own minimise / maximise / close.
 	//
-	//   macOS - the window keeps its frame (`hiddenInset`), so the traffic lights are real and the
+	//   Electron on macOS - the window keeps its frame (`hiddenInset`), so the traffic lights are real and the
 	//   menus belong in the system menu bar at the top of the screen, not here. This row is then just
 	//   a drag strip with the title, indented past the lights.
 	//
@@ -17,6 +17,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { Search, Download } from '@lucide/svelte';
 	import { isMac } from '$lib/platform';
+	import { hasNativeMenus } from '$lib/workspace/nativeMenu';
 	import { isDesktop } from '$lib/workspace/fileSystem';
 	import { commandPalette } from '$lib/workspace/commandPalette.svelte';
 	import { syncWindowOverlay } from './windowOverlay';
@@ -32,7 +33,7 @@
 		/** hide the icon when the caller already shows branding (the start screen) */
 		showIcon = true
 	}: {
-		/** the in-app menu bar, rendered inline. Omitted on macOS, where the menus are native. */
+		/** The workspace menus, including the dispatcher for native menus. */
 		menus?: Snippet;
 		/** trailing status, before the window buttons. Session presence today. */
 		status?: Snippet;
@@ -42,7 +43,7 @@
 	const desktop = isDesktop();
 	// the browser build still needs the bar: the menus live in it, and a guest edits with them.
 	// Only the window furniture below is genuinely the desktop shell's.
-	const showBar = desktop || __WEB__;
+	const showBar = $derived(desktop || __WEB__ || !!menus);
 
 	// Ctrl+K had no affordance anywhere, which makes a palette useless to anyone who was not told
 	// about it. VS Code's answer is the command center: the window title becomes a button that opens
@@ -138,8 +139,7 @@
 
 <svelte:window bind:innerWidth={winWidth} />
 
-<!-- in the dev server there is no frame and no menus worth showing; the hosted guest build gets
-     the bar without the window controls -->
+<!-- A browser workspace still needs a row for its menus. -->
 {#if showBar}
 	<div bind:this={barEl} class="border-surface-200-800 bg-surface-100-900 relative flex h-8 shrink-0 items-stretch border-b text-sm">
 		<!-- measured as one block: everything to the left of the centre. On macOS that is the gap the
@@ -149,7 +149,7 @@
 			{#if !isMac && desktop}
 				<div class="app-window-controls-start shrink-0"></div>
 			{/if}
-			{#if isMac && desktop}
+			{#if hasNativeMenus()}
 				<div class="app-drag w-[76px] shrink-0"></div>
 			{:else if showIcon}
 				<!-- decoration, not a trigger. It briefly carried a Preferences / Share session dropdown so
@@ -161,7 +161,7 @@
 				</div>
 			{/if}
 
-			<!-- Rendered on macOS too, where it deliberately draws nothing. The menu bar component
+			<!-- Rendered with native menus too, where it deliberately draws nothing. The menu bar component
 			     owns the native bridge: it publishes this window's menu state to main and receives
 			     the system menu's selections. Main builds the macOS menu FROM that state, so
 			     withholding the snippet here meant it never mounted, never published, and the

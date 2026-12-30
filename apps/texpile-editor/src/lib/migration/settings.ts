@@ -24,6 +24,7 @@ const V1_SETTINGS_FIELDS = [
 	'typstPreviewFollow',
 	'editorKeymap',
 	'uiLocale',
+	'uiLocaleOverride',
 	'collabRelayUrl',
 	'openFolders'
 ] as const;

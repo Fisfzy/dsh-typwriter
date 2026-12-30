@@ -13,6 +13,7 @@ import { themeEpoch } from '$lib/theme';
 import { observe } from '$lib/runes/observe.svelte';
 import { nativeBridge } from '$lib/workspace/fileSystem';
 import { isMac } from '$lib/platform';
+import { hasNativeMenus } from '$lib/workspace/nativeMenu';
 
 type OverlayApi = {
 	windowSetOverlay?: (o: { height?: number; color?: string; symbolColor?: string; background?: string }) => void;
@@ -91,7 +92,7 @@ function reportTrafficLightRow(el: HTMLElement): () => void {
  */
 export function syncWindowOverlay(el: HTMLElement): () => void {
 	const api = nativeBridge() as OverlayApi | undefined;
-	if (isMac && api) return reportTrafficLightRow(el);
+	if (hasNativeMenus()) return reportTrafficLightRow(el);
 	if (isMac || !api?.windowSetOverlay) return () => {};
 
 	// last values sent: the observers below fire on plenty of changes that move neither, and an IPC

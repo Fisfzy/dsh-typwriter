@@ -6,14 +6,13 @@
 	import { Menu as MenuIcon, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from '@lucide/svelte';
 	import { editorConfigStore, cursorInCm } from '$lib/stores/editorStore';
 	import { recentFolders, activeFilePath } from '$lib/workspace/workspaceStore';
-	import { isDesktop, openNewWindow, openFolderInNewWindow } from '$lib/workspace/fileSystem';
-	import { isMac } from '$lib/platform';
+	import { openNewWindow, openFolderInNewWindow } from '$lib/workspace/fileSystem';
 	import { setSpellcheckEnabled } from '$lib/editor/spellcheck/config/spellcheckConfig';
 	import { hasVisualMode, isRawTextKind, formatOf, type FileKind } from '$lib/workspace/documentBuffer.svelte';
 	import { editSelect, formatSelect } from './menuBarCommands';
 	import { preferencesOpen, shortcutsOpen, openPreferencesAt } from '$lib/stores/dialogStore';
 	import { commandPalette } from '$lib/workspace/commandPalette.svelte';
-	import { attachNativeMenu, publishMenuState } from '$lib/workspace/nativeMenu';
+	import { attachNativeMenu, hasNativeMenus, publishMenuState } from '$lib/workspace/nativeMenu';
 	import { typstExport } from '$lib/languages/typst/export/dialog/typstExportState.svelte';
 	import { injectAgentPrompt } from '$lib/ai/agentPanel/pendingPrompt.svelte';
 	import { titleBarLayout } from '$lib/chrome/titleBarLayout.svelte';
@@ -34,6 +33,7 @@
 	import { folderLanguageItems } from '$lib/editor/spellcheck/languages/folderLanguageMenu';
 	import type { SpellingChoice } from '$lib/editor/spellcheck/languages/spellingLanguage.svelte';
 	import TerminalMenu from './menubar/TerminalMenu.svelte';
+	import WindowMenu from './menubar/WindowMenu.svelte';
 	import HelpMenu from './menubar/HelpMenu.svelte';
 	import TextPrompt from './menubar/TextPrompt.svelte';
 	import { reportProblemUrl } from './menubar/reportProblemUrl';
@@ -142,11 +142,15 @@
 	 * TitleBar decides how many fit: it is the only place that can measure the row, the menus and the
 	 * window controls together, and the budget comes from keeping the command center centred.
 	 */
-	// file edit view insert format spelling [terminal] help. The count has to follow terminalAvailable
-	// rather than being a constant 8: the fit loop advances one step per resize, so a menu that renders
-	// nothing would be a step that frees no width, produce no resize, and stall the loop one short.
-	const menuCount = $derived(terminalAvailable ? 8 : 7);
-	const helpIndex = $derived(terminalAvailable ? 7 : 6);
+	// Keep indices contiguous. An empty slot produces no resize when moved into overflow and stalls fit().
+	const insertIndex = __WEB__ ? 2 : 3;
+	const formatIndex = insertIndex + 1;
+	const spellingIndex = formatIndex + 1;
+	const showSpelling = !RETIRED_TABS.includes('proofing');
+	const terminalIndex = spellingIndex + Number(showSpelling);
+	const windowIndex = $derived(terminalIndex + Number(terminalAvailable));
+	const helpIndex = $derived(windowIndex + 1);
+	const menuCount = $derived(helpIndex + 1);
 	$effect(() => {
 		const n = menuCount;
 		untrack(() => titleBarLayout.setTotal(n)); // setTotal writes what it reads; see TitleBar's fit()
@@ -248,9 +252,8 @@
 		else if (value === 'toggle') onToggleTerminal?.();
 	}
 
-	// On macOS the menus are drawn by the system menu bar, and a native selection arrives here as the
-	// same `menu:value` string a trigger would have produced - so both paths run one dispatcher.
-	const nativeMenus = isMac && isDesktop();
+	// Native selections use the same `menu:value` strings as the in-app triggers.
+	const nativeMenus = hasNativeMenus();
 	onMount(() =>
 		attachNativeMenu({
 			file: fileSelect,
@@ -267,7 +270,8 @@
 		})
 	);
 	// what the native bar needs to know about this window; re-sent whenever any of it changes
-	$effect(() =>
+	$effect(() => {
+		if (!nativeMenus) return;
 		publishMenuState({
 			disabled,
 			editable,
@@ -295,15 +299,13 @@
 			canLocalHistory: !!onLocalHistory,
 			fileOpen: !!activeFilePath.current,
 			recentFolders: recentFolders.current
-		})
-	);
+		});
+	});
 </script>
 
 <!-- Lives inside TitleBar's row, so the row owns the border and the height; this only lays out its
      own triggers. no-drag because the row around it is a drag region.
-     On macOS the triggers are gone and the real menu bar carries them (windowChrome.ts), but the
-     component still mounts: it owns Preferences, the dictionary, the shortcut sheet and the image
-     picker, none of which have anything to do with where the menus are drawn.
+     With Electron's native macOS menus the component still mounts to handle their actions.
      preventDefault on mousedown so opening a menu doesn't blur the editor; inserts land at the cursor -->
 {#if !nativeMenus}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -358,7 +360,7 @@
 {/if}
 
 <!--
-	The eight top-level menus, once. Rendered straight into the row normally, or into a single
+	The top-level menus, once. Rendered straight into the row normally, or into a single
 	dropdown when the window is too narrow for them (VS Code's compact menu bar). Each menu's
 	MenuBarTrigger switches between the two layouts, so everything underneath is shared -
 	duplicating the item lists per layout would have guaranteed they drift.
@@ -396,16 +398,15 @@
 	{#if !__WEB__ && showAt(2, overflow)}
 		<ViewMenu index={2} select={viewSelect} {uiZoomPercent} />
 	{/if}
-	{#if showAt(3, overflow)}
-		<InsertMenu index={3} select={(v) => void insertSelect(v)} {mathSelect} {structured} {dialect} canInsertImage={!!imageDir} />
+	{#if showAt(insertIndex, overflow)}
+		<InsertMenu index={insertIndex} select={(v) => void insertSelect(v)} {mathSelect} {structured} {dialect} canInsertImage={!!imageDir} />
 	{/if}
-	{#if showAt(4, overflow)}
-		<FormatMenu index={4} select={formatMenuSelect} {structured} {dialect} {fileKind} canFormatDocument={!!onFormatDocument} />
+	{#if showAt(formatIndex, overflow)}
+		<FormatMenu index={formatIndex} select={formatMenuSelect} {structured} {dialect} {fileKind} canFormatDocument={!!onFormatDocument} />
 	{/if}
-	<!-- the position stays taken when the menu is retired, so the menus after it keep their indices -->
-	{#if !RETIRED_TABS.includes('proofing') && showAt(5, overflow)}
+	{#if showSpelling && showAt(spellingIndex, overflow)}
 		<SpellingMenu
-			index={5}
+			index={spellingIndex}
 			select={spellcheckSelect}
 			{editable}
 			{spellcheckOn}
@@ -413,15 +414,18 @@
 			languagesFixed={!onSpellLanguage}
 		/>
 	{/if}
-	{#if terminalAvailable && showAt(6, overflow)}
-		<TerminalMenu index={6} select={terminalSelect} {terminalVisible} />
+	{#if terminalAvailable && showAt(terminalIndex, overflow)}
+		<TerminalMenu index={terminalIndex} select={terminalSelect} {terminalVisible} />
+	{/if}
+	{#if showAt(windowIndex, overflow)}
+		<WindowMenu index={windowIndex} {sidebarOpen} {onToggleSidebar} />
 	{/if}
 	{#if showAt(helpIndex, overflow)}
 		<HelpMenu index={helpIndex} select={helpSelect} />
 	{/if}
 {/snippet}
 
-<!-- outside the nav so it survives on macOS, where the nav is not rendered at all -->
+<!-- outside the nav so it survives when the native menu is in use -->
 <ImagePickerInput bind:this={imagePicker} {imageDir} onInserted={() => dialect === 'tex' && ensurePackage(GRAPHICX)} />
 
 <!-- Preferences, the dictionary and the shortcut sheet are mounted by WindowDialogs, not here:
