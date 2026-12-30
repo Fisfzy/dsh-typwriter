@@ -166,46 +166,25 @@ const ALLOWED_CJK: AllowRule[] = [
 		needle: '意图不明确时按最小',
 		reason: 'selection-edit agent prompt body: the most conservative edit when the intent is unclear'
 	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: '体检失败：',
-		reason: 'L2Word skill prompt body sent via injectAgentPrompt, never rendered in UI'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: '未知原因',
-		reason: 'L2Word skill prompt body sent via injectAgentPrompt, never rendered in UI'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: '(未打开)',
-		reason: 'L2Word skill prompt fallback label sent via injectAgentPrompt'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: '请把当前论文导出为 Word（.docx）',
+	...[
+		'请把当前论文导出为 Word（.docx）',
+		'当前 .typ 文件：',
+		'请先确认项目的 .typ 入口文件',
+		'doctor 体检：',
+		'体检结果不完整，请先复查环境',
+		'缺失或阻塞项：',
+		'内置脚本目录 vendorDir：',
+		'部署状态未知，请先确认',
+		'已部署',
+		'未部署，请先部署',
+		'仅支持 Windows，需 Word、MathType',
+		'检查 pandoc -f typst -t latex 输出',
+		'S4 每落地约 50 个公式'
+	].map((needle) => ({
+		file: 'src/lib/workspace/wordExportPrompt.ts',
+		needle,
 		reason: 'L2Word skill prompt body sent via injectAgentPrompt'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: '主文件：',
-		reason: 'L2Word skill prompt body sent via injectAgentPrompt'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: 'doctor 体检：',
-		reason: 'L2Word skill prompt body sent via injectAgentPrompt'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: '流程按 skill：先 pandoc',
-		reason: 'L2Word skill prompt body sent via injectAgentPrompt'
-	},
-	{
-		file: 'src/lib/chrome/WorkspaceMenuBar.svelte',
-		needle: 'S4 每落地约 50 个公式',
-		reason: 'L2Word skill prompt body sent via injectAgentPrompt'
-	},
+	})),
 	{
 		file: 'src/lib/i18n/mainErrorText.ts',
 		needle: 'AI 未启用',
